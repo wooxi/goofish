@@ -128,9 +128,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   v1.1
                 </span>
               </div>
-              <p className="truncate text-[11px] text-muted-foreground">
-                自动发品与履约中控
-              </p>
             </div>
           </Link>
         </SidebarHeader>
@@ -171,10 +168,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <SidebarFooter className="border-t border-border/60 p-3 group-data-[collapsible=icon]:hidden">
           <Link
-            href="/settings?tab=extension"
-            onClick={() =>
-              window.dispatchEvent(new CustomEvent("erp:settings-tab", { detail: "extension" }))
-            }
+            href="/settings"
             className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-2 text-xs transition-colors hover:bg-slate-100 border border-border/60"
           >
             <span className="text-slate-600 font-medium">发品助手</span>
@@ -198,8 +192,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Sidebar>
 
       <SidebarInset className="min-h-[100dvh] min-w-0">
-        <header className="sticky top-0 z-20 px-4 pt-2 md:px-7">
-          <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-3 rounded-xl border border-border/80 bg-card/90 px-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] backdrop-blur">
+        <header className="sticky top-0 z-20 px-4 pt-2 md:px-6">
+          <div className="flex h-12 w-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-card/90 px-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] backdrop-blur">
             <div className="flex min-w-0 items-center gap-2">
               <SidebarTrigger className="-ml-0.5 text-slate-600 hover:text-slate-900" />
               <Separator orientation="vertical" className="h-4" />
@@ -212,15 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-2 shrink-0">
               {extState && (
-                <Link
-                  href="/settings?tab=extension"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent("erp:settings-tab", { detail: "extension" })
-                    )
-                  }
-                  className="hidden sm:inline-flex items-center gap-1.5"
-                >
+                <Link href="/settings" className="hidden sm:inline-flex items-center gap-1.5">
                   {extState.online ? (
                     extState.loggedIn === false ? (
                       <StatusBadge tone="danger" dot>扩展在线 · 闲管家未登录</StatusBadge>
@@ -254,7 +240,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <div className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 px-4 py-5 md:px-7 md:py-6">
+        <div className="w-full min-w-0 flex-1 px-4 py-5 md:px-6 md:py-5">
           {children}
         </div>
       </SidebarInset>
