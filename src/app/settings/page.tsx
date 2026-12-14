@@ -221,14 +221,14 @@ export default function SettingsPage() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="appSecret" className="text-xs text-slate-600">
-                AppSecret {maskedSecret && <span className="text-muted-foreground">({maskedSecret})</span>}
+              <Label htmlFor="appSecret" className="text-xs text-slate-600 whitespace-nowrap">
+                AppSecret
               </Label>
               <Input
                 id="appSecret"
                 type="password"
                 className="h-9 font-mono text-xs"
-                placeholder={maskedSecret ? "留空保持原密钥" : "输入 AppSecret"}
+                placeholder={maskedSecret ? `留空保持 (${maskedSecret})` : "输入 AppSecret"}
                 value={appSecret}
                 onChange={(e) => setAppSecret(e.target.value)}
               />
@@ -292,15 +292,15 @@ export default function SettingsPage() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="aiApiKey" className="text-xs text-slate-600">
-                API Key {aiApiKeyMasked && <span className="text-muted-foreground">({aiApiKeyMasked})</span>}
+              <Label htmlFor="aiApiKey" className="text-xs text-slate-600 whitespace-nowrap">
+                API Key
               </Label>
               <Input
                 id="aiApiKey"
                 type="password"
                 autoComplete="off"
                 className="h-9 font-mono text-xs"
-                placeholder={aiApiKeyMasked ? "留空保持原密钥" : "sk-..."}
+                placeholder={aiApiKeyMasked ? `留空保持 (${aiApiKeyMasked})` : "sk-..."}
                 value={aiApiKey}
                 onChange={(e) => setAiApiKey(e.target.value)}
               />
@@ -355,7 +355,7 @@ export default function SettingsPage() {
                 onChange={(e) => setImgbedAuthCode(e.target.value)}
               />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1 sm:col-span-2">
               <Label className="text-xs text-slate-600">商品回调</Label>
               <div className="flex gap-1.5">
                 <Input
@@ -375,7 +375,7 @@ export default function SettingsPage() {
                 </Button>
               </div>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1 sm:col-span-2">
               <Label className="text-xs text-slate-600">订单回调</Label>
               <div className="flex gap-1.5">
                 <Input
