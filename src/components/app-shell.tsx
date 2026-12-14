@@ -171,7 +171,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <SidebarFooter className="border-t border-border/60 p-3 group-data-[collapsible=icon]:hidden">
           <Link
-            href="/settings"
+            href="/settings?tab=extension"
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent("erp:settings-tab", { detail: "extension" }))
+            }
             className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-2 text-xs transition-colors hover:bg-slate-100 border border-border/60"
           >
             <span className="text-slate-600 font-medium">发品助手</span>
@@ -209,7 +212,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-2 shrink-0">
               {extState && (
-                <Link href="/settings" className="hidden sm:inline-flex items-center gap-1.5">
+                <Link
+                  href="/settings?tab=extension"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("erp:settings-tab", { detail: "extension" })
+                    )
+                  }
+                  className="hidden sm:inline-flex items-center gap-1.5"
+                >
                   {extState.online ? (
                     extState.loggedIn === false ? (
                       <StatusBadge tone="danger" dot>扩展在线 · 闲管家未登录</StatusBadge>

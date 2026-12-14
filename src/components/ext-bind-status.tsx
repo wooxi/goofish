@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -140,11 +139,14 @@ type TaskFilter = "ALL" | "ACTIVE" | "ERROR" | "DONE";
 export function ExtBindStatus({
   mode = "full",
   onQueueChanged,
+  externalState,
 }: {
   mode?: "full" | "compact";
   onQueueChanged?: () => void;
+  externalState?: ReturnType<typeof useBindQueueState>;
 }) {
-  const { tasks, heartbeat, tokenMasked, fullToken, refresh } = useBindQueueState();
+  const internalState = useBindQueueState();
+  const { tasks, heartbeat, tokenMasked, fullToken, refresh } = externalState ?? internalState;
   const origin = React.useSyncExternalStore(
     emptySubscribe,
     () => window.location.origin,
@@ -319,7 +321,12 @@ export function ExtBindStatus({
               清空已完成
             </Button>
           )}
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/settings" />}>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/settings?tab=extension" />}
+          >
             <Download className="mr-1 h-3.5 w-3.5" />
             {heartbeat.online ? "扩展设置" : "下载/配置扩展"}
           </Button>
@@ -329,26 +336,48 @@ export function ExtBindStatus({
   }
 
   return (
-    <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-      <CardHeader className="border-b border-border/60 pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-50 text-primary border border-cyan-200/70">
-              <Puzzle className="h-4 w-4" />
-            </div>
-            <div>
-              <CardTitle className="text-base text-slate-900">浏览器自动绑定助手</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                自动配置无卡消息发货附言并回执触发上架
-              </p>
+    <div className="rounded-xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.03)] divide-y divide-border/70">
+      {/* Row 1: 扩展连接状态与安装包 */}
+      <div className="grid gap-4 p-6 lg:grid-cols-12">
+        <div className="lg:col-span-4 space-y-1">
+          <h3 className="text-sm font-semibold text-slate-900">扩展连接状态</h3>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            在本机日常 Chrome 运行扩展并保持 www.goofish.pro 扫码登录，即可自动配置无卡消息附言并触发上架。
+          </p>
+        </div>
+        <div className="lg:col-span-8 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1.5">
+            {statusBadge}
+            <div className="text-xs text-muted-foreground tabular-nums">
+              最后心跳：
+              <span className="font-medium text-slate-700">
+                {heartbeat.lastSeenAt
+                  ? new Date(heartbeat.lastSeenAt).toLocaleString("zh-CN", { hour12: false })
+                  : "尚未连接"}
+              </span>
             </div>
           </div>
-          {statusBadge}
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<a href={downloadHref} download="goofish-erp-auto-bind-ext.zip" />}
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            下载预配置扩展 (.zip)
+          </Button>
         </div>
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-4 pt-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+      {/* Row 2: 通信凭证 */}
+      <div className="grid gap-4 p-6 lg:grid-cols-12">
+        <div className="lg:col-span-4 space-y-1">
+          <h3 className="text-sm font-semibold text-slate-900">通信凭证</h3>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            扩展安装包已自动写入以下地址与密钥，如需重置密钥请点击右侧刷新按钮。
+          </p>
+        </div>
+        <div className="lg:col-span-8 grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label className="text-xs text-slate-600">扩展通信地址</Label>
             <Input readOnly value={origin} className="h-9 bg-slate-50/70 font-mono text-xs" />
@@ -395,30 +424,18 @@ export function ExtBindStatus({
             </div>
           </div>
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-slate-50/70 px-3 py-2.5">
-          <div className="text-xs text-muted-foreground tabular-nums">
-            最后心跳：
-            <span className="font-medium text-slate-700">
-              {heartbeat.lastSeenAt
-                ? new Date(heartbeat.lastSeenAt).toLocaleString("zh-CN", { hour12: false })
-                : "尚未连接"}
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 bg-white"
-            nativeButton={false}
-            render={<a href={downloadHref} download="goofish-erp-auto-bind-ext.zip" />}
-          >
-            <Download className="mr-1.5 h-3.5 w-3.5" />
-            下载预配置扩展 (.zip)
-          </Button>
+      {/* Row 3: 自动配置队列 */}
+      <div className="grid gap-4 p-6 lg:grid-cols-12">
+        <div className="lg:col-span-4 space-y-1">
+          <h3 className="text-sm font-semibold text-slate-900">自动配置队列</h3>
+          <p className="text-xs text-muted-foreground leading-relaxed tabular-nums">
+            共 {tasks.length} 条记录，其中进行中 {counts.active}、异常 {counts.failed}、已完成{" "}
+            {counts.done}。
+          </p>
         </div>
-
-        {/* 队列任务区：筛选 + 一键清理 + 限高滚动 */}
-        <div className="space-y-2.5 rounded-lg border border-border/80 bg-slate-50/40 p-3">
+        <div className="lg:col-span-8 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
               {(
@@ -438,7 +455,7 @@ export function ExtBindStatus({
                     className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors tabular-nums ${
                       active
                         ? "bg-primary text-primary-foreground shadow-2xs"
-                        : "text-slate-600 hover:bg-slate-200/70"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
                     }`}
                   >
                     {tab.label} ({tab.count})
@@ -464,11 +481,13 @@ export function ExtBindStatus({
           </div>
 
           {filteredTasks.length === 0 ? (
-            <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-border/80 bg-white/70 text-xs text-muted-foreground">
-              {tasks.length === 0 ? "当前绑定队列为空，在商品管理发起绑定或 AI 上架后将显示于此" : "当前筛选条件下暂无任务"}
+            <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-border/80 bg-slate-50/50 text-xs text-muted-foreground">
+              {tasks.length === 0
+                ? "当前配置队列为空，在商品管理发起「配置发货」或「AI 一键出稿」后将显示于此"
+                : "当前筛选条件下暂无任务"}
             </div>
           ) : (
-            <div className="max-h-[320px] divide-y divide-border/60 overflow-y-auto rounded-md border border-border/70 bg-white">
+            <div className="max-h-[300px] divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/70 bg-white">
               {filteredTasks.map((task) => {
                 const modeMeta = getDeliveryModeLabel(task.mode);
                 const statusMeta = BIND_STATUS_META[task.status] ?? {
@@ -479,7 +498,7 @@ export function ExtBindStatus({
                 return (
                   <div
                     key={task.id}
-                    className="flex flex-col gap-1.5 px-3 py-2.5 text-xs transition-colors hover:bg-slate-50/70"
+                    className="flex flex-col gap-1.5 px-3.5 py-2.5 text-xs transition-colors hover:bg-slate-50/70"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
@@ -494,9 +513,11 @@ export function ExtBindStatus({
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                       <span className="min-w-0 truncate">
-                        {task.status === "ERROR" || task.status === "NEED_LOGIN"
-                          ? task.message || task.targetName
-                          : <BindTaskTarget task={task} />}
+                        {task.status === "ERROR" || task.status === "NEED_LOGIN" ? (
+                          task.message || task.targetName
+                        ) : (
+                          <BindTaskTarget task={task} />
+                        )}
                       </span>
                       <span className="shrink-0 font-mono text-[10px] text-slate-400">
                         {task.productId}
@@ -508,37 +529,45 @@ export function ExtBindStatus({
             </div>
           )}
         </div>
+      </div>
 
-        {/* 可折叠安装指引，不占主视野 */}
-        <div className="rounded-lg border border-border/70 bg-slate-50/60">
-          <button
-            type="button"
-            onClick={() => setGuideOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900"
-          >
-            <span className="flex items-center gap-1.5">
-              <KeyRound className="h-3.5 w-3.5 text-primary" />
-              安装与扫码使用说明（v1.1.0）
-            </span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
-                guideOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-          {guideOpen && (
-            <div className="border-t border-border/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground space-y-1">
-              <div>1. 点击「下载预配置扩展 (.zip)」并完整解压到固定目录；</div>
-              <div>
-                2. 在 Chrome 打开 <code className="font-mono text-slate-700">chrome://extensions</code> 并开启右上角「开发者模式」；
-              </div>
-              <div>
-                3. 点击「加载已解压的扩展程序」选中目录，保持 <code className="font-mono text-slate-700">www.goofish.pro</code> 微信扫码在线即可自动接管无卡消息与自动上架。
-              </div>
-            </div>
-          )}
+      {/* Row 4: 安装与使用说明（默认折叠） */}
+      <div className="grid gap-4 p-6 lg:grid-cols-12">
+        <div className="lg:col-span-4 space-y-1">
+          <h3 className="text-sm font-semibold text-slate-900">安装与扫码说明</h3>
+          <p className="text-xs text-muted-foreground">首次在 Chrome 加载扩展的三步指引</p>
         </div>
-      </CardContent>
-    </Card>
+        <div className="lg:col-span-8">
+          <div className="rounded-lg border border-border/70 bg-slate-50/60">
+            <button
+              type="button"
+              onClick={() => setGuideOpen((v) => !v)}
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-medium text-slate-700 hover:text-slate-900"
+            >
+              <span className="flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 text-primary" />
+                展开 Chrome 扩展安装步骤（v1.1.0）
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  guideOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+            {guideOpen && (
+              <div className="border-t border-border/60 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground space-y-1.5">
+                <div>1. 点击上方「下载预配置扩展 (.zip)」并完整解压到固定目录；</div>
+                <div>
+                  2. 在 Chrome 打开 <code className="font-mono text-slate-700">chrome://extensions</code> 并开启右上角「开发者模式」；
+                </div>
+                <div>
+                  3. 点击「加载已解压的扩展程序」选中目录，保持 <code className="font-mono text-slate-700">www.goofish.pro</code> 微信扫码登录即可自动接管后续绑定与上架。
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
