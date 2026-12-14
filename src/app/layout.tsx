@@ -16,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "闲管家虚拟商品进销存系统",
-  description: "基于闲管家开放平台官方接口的虚拟卡密进销存与利润核算系统",
+  title: "闲管家自动发品与履约中控",
+  description: "面向闲鱼虚拟商品的 AI 出稿、无卡自动发货、订单履约与利润核算系统",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -26,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="zh-CN"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-background text-foreground">
+      <body className="min-h-[100dvh] bg-background text-foreground">
         <TooltipProvider>
           <AppShell>{children}</AppShell>
           <Toaster richColors position="top-right" />

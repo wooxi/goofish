@@ -4,12 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { toast } from "sonner";
 import {
-  CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   Eye,
@@ -47,23 +47,28 @@ export interface ExtHeartbeatState {
 
 export const BIND_STATUS_META: Record<
   string,
-  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
+  {
+    label: string;
+    tone: StatusTone;
+    variant: "default" | "secondary" | "destructive" | "outline";
+  }
 > = {
-  PENDING: { label: "待浏览器绑定", variant: "secondary" },
-  RUNNING: { label: "浏览器绑定中", variant: "default" },
-  DONE: { label: "已绑自动发货", variant: "default" },
-  NEED_LOGIN: { label: "需扫码登录闲管家", variant: "destructive" },
-  ERROR: { label: "绑定失败", variant: "destructive" },
+  PENDING: { label: "待浏览器绑定", tone: "warning", variant: "secondary" },
+  RUNNING: { label: "浏览器绑定中", tone: "info", variant: "default" },
+  DONE: { label: "已绑自动发货", tone: "success", variant: "default" },
+  NEED_LOGIN: { label: "需扫码登录闲管家", tone: "danger", variant: "destructive" },
+  ERROR: { label: "绑定失败", tone: "danger", variant: "destructive" },
 };
 
 export function getDeliveryModeLabel(mode: string): {
   label: string;
+  tone: StatusTone;
   variant: "default" | "secondary" | "destructive" | "outline";
 } {
-  if (mode === "nocard") return { label: "无卡消息", variant: "default" };
-  if (mode === "group") return { label: "发卡组合", variant: "secondary" };
-  if (mode === "kind") return { label: "单卡种", variant: "outline" };
-  return { label: "手动", variant: "outline" };
+  if (mode === "nocard") return { label: "无卡消息", tone: "info", variant: "default" };
+  if (mode === "group") return { label: "发卡组合", tone: "neutral", variant: "secondary" };
+  if (mode === "kind") return { label: "单卡种", tone: "neutral", variant: "outline" };
+  return { label: "手动", tone: "neutral", variant: "outline" };
 }
 
 function truncateText(text: string, max = 48): string {
@@ -102,7 +107,7 @@ export function useBindQueueState() {
         if (json.data.token) setFullToken(json.data.token);
       }
     } catch {
-      // ignore transient poll failure
+      // 忽略偶发轮询波动
     }
   }, []);
 
@@ -132,6 +137,8 @@ export function useBindQueueState() {
 
 const emptySubscribe = () => () => {};
 
+type TaskFilter = "ALL" | "ACTIVE" | "ERROR" | "DONE";
+
 export function ExtBindStatus({
   mode = "full",
   onQueueChanged,
@@ -146,6 +153,8 @@ export function ExtBindStatus({
     () => ""
   );
   const [rotating, setRotating] = React.useState(false);
+  const [taskFilter, setTaskFilter] = React.useState<TaskFilter>("ALL");
+  const [guideOpen, setGuideOpen] = React.useState(false);
 
   const counts = React.useMemo(() => {
     let pending = 0;
@@ -160,8 +169,29 @@ export function ExtBindStatus({
       else if (t.status === "ERROR") error++;
       else if (t.status === "DONE") done++;
     }
-    return { pending, running, needLogin, error, done };
+    return {
+      pending,
+      running,
+      needLogin,
+      error,
+      done,
+      active: pending + running,
+      failed: needLogin + error,
+    };
   }, [tasks]);
+
+  const filteredTasks = React.useMemo(() => {
+    if (taskFilter === "ACTIVE") {
+      return tasks.filter((t) => t.status === "PENDING" || t.status === "RUNNING");
+    }
+    if (taskFilter === "ERROR") {
+      return tasks.filter((t) => t.status === "NEED_LOGIN" || t.status === "ERROR");
+    }
+    if (taskFilter === "DONE") {
+      return tasks.filter((t) => t.status === "DONE");
+    }
+    return tasks;
+  }, [tasks, taskFilter]);
 
   const prevDoneRef = React.useRef<number | null>(null);
   React.useEffect(() => {
@@ -238,38 +268,48 @@ export function ExtBindStatus({
 
   const statusBadge = heartbeat.online ? (
     heartbeat.loggedIn === false ? (
-      <Badge variant="destructive">扩展在线 · 闲管家未登录（请在本机 Chrome 扫码）</Badge>
+      <StatusBadge tone="danger" dot>
+        扩展在线 · 闲管家未登录（请在本机 Chrome 扫码）
+      </StatusBadge>
     ) : (
-      <Badge variant="default" className="gap-1">
-        <CheckCircle2 className="h-3.5 w-3.5" />
+      <StatusBadge tone="success" dot pulse>
         扩展在线{heartbeat.accountName ? ` · ${heartbeat.accountName}` : ""}
-      </Badge>
+        {heartbeat.version ? ` v${heartbeat.version}` : ""}
+      </StatusBadge>
     )
   ) : (
-    <Badge variant="outline">Chrome 扩展未连接</Badge>
+    <StatusBadge tone="neutral" dot>
+      Chrome 扩展未连接
+    </StatusBadge>
   );
 
   if (mode === "compact") {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3.5 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card px-4 py-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex flex-wrap items-center gap-2">
-          <Puzzle className="h-4 w-4 text-muted-foreground" />
-          <span className="font-medium">自动发货浏览器助手</span>
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-primary">
+            <Puzzle className="h-4 w-4" />
+          </div>
+          <span className="font-medium text-slate-900">自动发货浏览器助手</span>
           {statusBadge}
-          {counts.pending + counts.running > 0 && (
-            <Badge variant="secondary">
+          {counts.active > 0 && (
+            <StatusBadge tone="info" className="tabular-nums">
               队列进行中：{counts.pending} 待处理 / {counts.running} 执行中
-            </Badge>
+            </StatusBadge>
           )}
-          {(counts.needLogin > 0 || counts.error > 0) && (
-            <Badge variant="destructive">
-              异常：{counts.needLogin + counts.error} 条
-            </Badge>
+          {counts.failed > 0 && (
+            <StatusBadge tone="danger" className="tabular-nums">
+              异常：{counts.failed} 条
+            </StatusBadge>
           )}
-          {counts.done > 0 && <Badge variant="outline">已完成：{counts.done}</Badge>}
+          {counts.done > 0 && (
+            <StatusBadge tone="success" className="tabular-nums">
+              已完成：{counts.done}
+            </StatusBadge>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {counts.needLogin + counts.error > 0 && (
+          {counts.failed > 0 && (
             <Button size="sm" variant="outline" onClick={handleRetryFailed}>
               <RotateCcw className="mr-1 h-3.5 w-3.5" />
               重试失败项
@@ -281,53 +321,73 @@ export function ExtBindStatus({
               清空已完成
             </Button>
           )}
-          {!heartbeat.online && (
-            <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/settings" />}>
-              <Download className="mr-1 h-3.5 w-3.5" />
-              下载/配置 Chrome 扩展
-            </Button>
-          )}
+          <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/settings" />}>
+            <Download className="mr-1 h-3.5 w-3.5" />
+            {heartbeat.online ? "扩展设置" : "下载/配置扩展"}
+          </Button>
         </div>
       </div>
     );
   }
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <CardHeader className="border-b border-border/60 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Puzzle className="h-4 w-4" />
-            浏览器自动绑定助手（方案一）
-          </CardTitle>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-50 text-primary border border-cyan-200/70">
+              <Puzzle className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-base text-slate-900">浏览器自动绑定助手</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                自动配置无卡消息、发卡组合并回执触发上架
+              </p>
+            </div>
+          </div>
           {statusBadge}
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-           在本机日常 Chrome 中安装本扩展并保持 <span className="font-mono">www.goofish.pro</span>{" "}
-           正常微信扫码登录。v1.1.0 支持无卡消息发货（自动粘入发货附言）与发卡组合/单卡种绑定 → 自动上架，无需 VNC。
-         </p>
 
+      <CardContent className="space-y-4 pt-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label className="text-xs">扩展通信地址</Label>
-            <Input readOnly value={origin} className="font-mono text-xs" />
+            <Label className="text-xs text-slate-600">扩展通信地址</Label>
+            <Input readOnly value={origin} className="h-9 bg-slate-50/70 font-mono text-xs" />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">配对密钥 (Token)</Label>
+            <Label className="text-xs text-slate-600">配对密钥 (Token)</Label>
             <div className="flex gap-1.5">
-              <Input readOnly value={fullToken || tokenMasked} className="font-mono text-xs" />
-              <Button type="button" size="icon" variant="outline" title="查看明文" onClick={() => refresh(true)}>
+              <Input
+                readOnly
+                value={fullToken || tokenMasked}
+                className="h-9 bg-slate-50/70 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                className="h-9 w-9 shrink-0"
+                title="查看明文"
+                onClick={() => refresh(true)}
+              >
                 <Eye className="h-4 w-4" />
               </Button>
-              <Button type="button" size="icon" variant="outline" title="复制密钥" onClick={handleCopyToken}>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                className="h-9 w-9 shrink-0"
+                title="复制密钥"
+                onClick={handleCopyToken}
+              >
                 <Copy className="h-4 w-4" />
               </Button>
               <Button
                 type="button"
                 size="icon"
                 variant="outline"
+                className="h-9 w-9 shrink-0"
                 title="重置密钥"
                 disabled={rotating}
                 onClick={handleRotateToken}
@@ -338,54 +398,147 @@ export function ExtBindStatus({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button nativeButton={false} render={<a href={downloadHref} download="goofish-erp-auto-bind-ext.zip" />}>
-            <Download className="mr-1.5 h-4 w-4" />
-            下载预配置 Chrome 扩展 (.zip)
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-slate-50/70 px-3 py-2.5">
+          <div className="text-xs text-muted-foreground tabular-nums">
+            最后心跳：
+            <span className="font-medium text-slate-700">
+              {heartbeat.lastSeenAt
+                ? new Date(heartbeat.lastSeenAt).toLocaleString("zh-CN", { hour12: false })
+                : "尚未连接"}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 bg-white"
+            nativeButton={false}
+            render={<a href={downloadHref} download="goofish-erp-auto-bind-ext.zip" />}
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            下载预配置扩展 (.zip)
           </Button>
-          <span className="text-xs text-muted-foreground">
-            最后心跳：{heartbeat.lastSeenAt ? new Date(heartbeat.lastSeenAt).toLocaleString("zh-CN") : "尚未连接"}
-          </span>
         </div>
 
-        {tasks.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-foreground">队列任务</div>
-            <div className="divide-y rounded-md border bg-muted/20">
-              {tasks.map((task) => {
+        {/* 队列任务区：筛选 + 一键清理 + 限高滚动 */}
+        <div className="space-y-2.5 rounded-lg border border-border/80 bg-slate-50/40 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { key: "ALL", label: "全部", count: tasks.length },
+                  { key: "ACTIVE", label: "进行中", count: counts.active },
+                  { key: "ERROR", label: "异常", count: counts.failed },
+                  { key: "DONE", label: "已完成", count: counts.done },
+                ] as const
+              ).map((tab) => {
+                const active = taskFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setTaskFilter(tab.key)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors tabular-nums ${
+                      active
+                        ? "bg-primary text-primary-foreground shadow-2xs"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                  >
+                    {tab.label} ({tab.count})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {counts.failed > 0 && (
+                <Button type="button" size="xs" variant="outline" onClick={handleRetryFailed}>
+                  <RotateCcw className="mr-1 h-3 w-3" />
+                  重试异常
+                </Button>
+              )}
+              {counts.done > 0 && (
+                <Button type="button" size="xs" variant="ghost" onClick={handleClearDone}>
+                  <Trash2 className="mr-1 h-3 w-3" />
+                  清理已完成
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {filteredTasks.length === 0 ? (
+            <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-border/80 bg-white/70 text-xs text-muted-foreground">
+              {tasks.length === 0 ? "当前绑定队列为空，在商品管理发起绑定或 AI 上架后将显示于此" : "当前筛选条件下暂无任务"}
+            </div>
+          ) : (
+            <div className="max-h-[320px] divide-y divide-border/60 overflow-y-auto rounded-md border border-border/70 bg-white">
+              {filteredTasks.map((task) => {
                 const modeMeta = getDeliveryModeLabel(task.mode);
                 const statusMeta = BIND_STATUS_META[task.status] ?? {
                   label: task.status,
+                  tone: "neutral" as StatusTone,
                   variant: "outline" as const,
                 };
                 return (
-                  <div key={task.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
-                    <span className="max-w-[180px] truncate font-medium">{task.productTitle}</span>
-                    <Badge variant={modeMeta.variant}>{modeMeta.label}</Badge>
-                    <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                      <BindTaskTarget task={task} />
-                    </span>
+                  <div
+                    key={task.id}
+                    className="flex flex-col gap-1.5 px-3 py-2.5 text-xs transition-colors hover:bg-slate-50/70"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
+                        {task.productTitle}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <StatusBadge tone={modeMeta.tone}>{modeMeta.label}</StatusBadge>
+                        <StatusBadge tone={statusMeta.tone} dot>
+                          {statusMeta.label}
+                        </StatusBadge>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span className="min-w-0 truncate">
+                        {task.status === "ERROR" || task.status === "NEED_LOGIN"
+                          ? task.message || task.targetName
+                          : <BindTaskTarget task={task} />}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                        {task.productId}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
-        <div className="rounded-md border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground space-y-1">
-          <div className="font-medium text-foreground flex items-center gap-1.5">
-            <KeyRound className="h-3.5 w-3.5" />
-            安装与使用步骤（已内置当前服务端地址与密钥）
-          </div>
-          <div>1. 点击上方按钮下载压缩包，并完整解压到一个固定文件夹；</div>
-          <div>
-            2. 打开 Chrome 地址栏输入 <code className="font-mono">chrome://extensions</code>，开启右上角「开发者模式」；
-          </div>
-          <div>
-            3. 点击「加载已解压的扩展程序」，选中解压目录；在 Chrome 里微信扫码登录{" "}
-            <code className="font-mono">www.goofish.pro</code> 即可自动接管后续绑定。
-          </div>
+        {/* 可折叠安装指引，不占主视野 */}
+        <div className="rounded-lg border border-border/70 bg-slate-50/60">
+          <button
+            type="button"
+            onClick={() => setGuideOpen((v) => !v)}
+            className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900"
+          >
+            <span className="flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 text-primary" />
+              安装与扫码使用说明（v1.1.0）
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                guideOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          {guideOpen && (
+            <div className="border-t border-border/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground space-y-1">
+              <div>1. 点击「下载预配置扩展 (.zip)」并完整解压到固定目录；</div>
+              <div>
+                2. 在 Chrome 打开 <code className="font-mono text-slate-700">chrome://extensions</code> 并开启右上角「开发者模式」；
+              </div>
+              <div>
+                3. 点击「加载已解压的扩展程序」选中目录，保持 <code className="font-mono text-slate-700">www.goofish.pro</code> 微信扫码在线即可自动接管无卡消息与自动上架。
+              </div>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

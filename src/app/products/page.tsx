@@ -46,8 +46,18 @@ import {
   Trash2,
   Zap,
   Sparkles,
+  MoreHorizontal,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import {
   ExtBindStatus,
   useBindQueueState,
@@ -194,6 +204,11 @@ export default function ProductsPage() {
   });
   const [fSkus, setFSkus] = React.useState<SkuDraft[]>([]);
 
+  // 批量选择与操作
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const [bulkRunning, setBulkRunning] = React.useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+
   // AI 一键出稿上架
   const [aiOpen, setAiOpen] = React.useState(false);
   const [aiSubmitting, setAiSubmitting] = React.useState(false);
@@ -261,6 +276,22 @@ export default function ProductsPage() {
   React.useEffect(() => {
     load();
   }, [load]);
+
+  const aiTriggerRef = React.useRef(false);
+  React.useEffect(() => {
+    if (aiTriggerRef.current) return;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("ai") === "1") {
+        aiTriggerRef.current = true;
+        openAiDialog();
+        const url = new URL(window.location.href);
+        url.searchParams.delete("ai");
+        window.history.replaceState({}, "", url.pathname + url.search);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shops.length]);
 
   const counts = React.useMemo(() => {
     let draft = 0;
@@ -573,6 +604,84 @@ export default function ProductsPage() {
     }
   }
 
+  async function handleBulkDownShelf() {
+    const targets = list.filter((p) => {
+      if (!selectedIds.has(p.productId)) return false;
+      const st = getProductDisplayStatus(p.productStatus, p.publishStatus, p.errorMsg);
+      return st.bucket === "ON_SALE";
+    });
+    if (targets.length === 0) {
+      toast.info("所选商品中暂无在售商品");
+      return;
+    }
+    setBulkRunning(true);
+    let success = 0;
+    let failed = 0;
+    try {
+      for (const p of targets) {
+        try {
+          const res = await fetch("/api/products", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "downShelf", product_id: Number(p.productId) }),
+          });
+          const json = await res.json();
+          if (json.ok) success++;
+          else failed++;
+        } catch {
+          failed++;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (failed === 0) toast.success(`已批量下架 ${success} 个商品`);
+      else toast.warning(`批量下架完成：成功 ${success}，失败 ${failed}`);
+      setSelectedIds(new Set());
+      await load();
+    } finally {
+      setBulkRunning(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    const targets = list.filter((p) => {
+      if (!selectedIds.has(p.productId)) return false;
+      const st = getProductDisplayStatus(p.productStatus, p.publishStatus, p.errorMsg);
+      return st.bucket !== "ON_SALE";
+    });
+    if (targets.length === 0) {
+      toast.info("在售商品无法直接删除，请先下架");
+      setBulkDeleteOpen(false);
+      return;
+    }
+    setBulkRunning(true);
+    let success = 0;
+    let failed = 0;
+    try {
+      for (const p of targets) {
+        try {
+          const res = await fetch("/api/products", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "delete", product_id: Number(p.productId) }),
+          });
+          const json = await res.json();
+          if (json.ok) success++;
+          else failed++;
+        } catch {
+          failed++;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (failed === 0) toast.success(`已批量删除 ${success} 个商品`);
+      else toast.warning(`批量删除完成：成功 ${success}，失败 ${failed}`);
+      setSelectedIds(new Set());
+      setBulkDeleteOpen(false);
+      await load();
+    } finally {
+      setBulkRunning(false);
+    }
+  }
+
   async function handleEditStock(e: React.FormEvent) {
     e.preventDefault();
     if (!activeProd) return;
@@ -836,16 +945,28 @@ export default function ProductsPage() {
   }
 
   const columns: ColumnDef<ProductRow>[] = [
-    { accessorKey: "productId", header: "管家 ID" },
+    {
+      accessorKey: "productId",
+      header: "管家 ID",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-500">{row.original.productId}</span>
+      ),
+    },
     {
       accessorKey: "title",
       header: "商品标题",
       cell: ({ row }) => (
-        <div className="max-w-xs space-y-0.5">
-          <div className="truncate font-medium">{row.original.title}</div>
-          {row.original.errorMsg && (
-            <div className="truncate text-xs text-destructive">{row.original.errorMsg}</div>
-          )}
+        <div className="max-w-[260px] space-y-0.5">
+          <div className="truncate font-medium text-slate-900" title={row.original.title}>
+            {row.original.title}
+          </div>
+          {row.original.errorMsg ? (
+            <div className="truncate text-xs text-rose-600">{row.original.errorMsg}</div>
+          ) : row.original.outerId ? (
+            <div className="truncate font-mono text-[11px] text-slate-400">
+              编码 {row.original.outerId}
+            </div>
+          ) : null}
         </div>
       ),
     },
@@ -858,13 +979,28 @@ export default function ProductsPage() {
           row.original.publishStatus,
           row.original.errorMsg
         );
-        return <Badge variant={meta.variant}>{meta.label}</Badge>;
+        const toneMap: Record<string, StatusTone> = {
+          ON_SALE: "success",
+          DRAFT: "info",
+          OFF_SHELF: "neutral",
+          ERROR: "danger",
+          OTHER: "neutral",
+        };
+        return (
+          <StatusBadge tone={toneMap[meta.bucket] ?? "neutral"} dot>
+            {meta.label}
+          </StatusBadge>
+        );
       },
     },
     {
       accessorKey: "priceFen",
       header: "售价",
-      cell: ({ row }) => fenToYuan(row.original.priceFen),
+      cell: ({ row }) => (
+        <span className="font-medium text-slate-900 tabular-nums">
+          {fenToYuan(row.original.priceFen)}
+        </span>
+      ),
     },
     {
       id: "deliveryMode",
@@ -875,14 +1011,14 @@ export default function ProductsPage() {
         const task = bindTaskMap.get(prod.productId);
         const meta = mode
           ? getDeliveryModeLabel(mode)
-          : { label: "未配置", variant: "outline" as const };
+          : { label: "未配置", tone: "neutral" as StatusTone };
         const preview =
           mode === "nocard"
             ? prod.deliveryMessage || task?.deliveryMessage || ""
             : task?.targetName || prod.linkedKindId || "";
         return (
-          <div className="max-w-[180px] space-y-0.5">
-            <Badge variant={meta.variant}>{meta.label}</Badge>
+          <div className="max-w-[180px] space-y-1">
+            <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
             {preview && (
               <div className="truncate text-[11px] text-muted-foreground" title={preview}>
                 {preview.replace(/\s+/g, " ").slice(0, 48)}
@@ -895,28 +1031,43 @@ export default function ProductsPage() {
     {
       accessorKey: "localCostFen",
       header: "本地成本",
-      cell: ({ row }) =>
-        row.original.localCostFen !== null ? fenToYuan(row.original.localCostFen) : "-",
+      cell: ({ row }) => (
+        <span className="tabular-nums text-slate-600">
+          {row.original.localCostFen !== null ? fenToYuan(row.original.localCostFen) : "-"}
+        </span>
+      ),
     },
-    { accessorKey: "stock", header: "库存" },
-    { accessorKey: "sold", header: "销量" },
+    {
+      accessorKey: "stock",
+      header: "库存",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.stock}</span>,
+    },
+    {
+      accessorKey: "sold",
+      header: "销量",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.sold}</span>,
+    },
     {
       id: "bindStatus",
       header: "自动发货绑定",
       cell: ({ row }) => {
         const task = bindTaskMap.get(row.original.productId);
         if (!task) return <span className="text-xs text-muted-foreground">-</span>;
-        const meta = BIND_STATUS_META[task.status] ?? { label: task.status, variant: "outline" as const };
+        const meta = BIND_STATUS_META[task.status] ?? {
+          label: task.status,
+          tone: "neutral" as StatusTone,
+        };
         const isErr = task.status === "ERROR" || task.status === "NEED_LOGIN";
         const subText = isErr ? task.message || task.targetName : "";
         return (
-          <div className="max-w-[200px] space-y-0.5">
-            <Badge variant={meta.variant}>{meta.label}</Badge>
-            <Badge variant={getDeliveryModeLabel(task.mode).variant} className="text-[10px]">
-              {getDeliveryModeLabel(task.mode).label}
-            </Badge>
+          <div className="max-w-[200px] space-y-1">
+            <div className="flex flex-wrap items-center gap-1">
+              <StatusBadge tone={meta.tone} dot>
+                {meta.label}
+              </StatusBadge>
+            </div>
             <div
-              className={`truncate text-[11px] ${isErr ? "text-destructive" : "text-muted-foreground"}`}
+              className={`truncate text-[11px] ${isErr ? "text-rose-600" : "text-muted-foreground"}`}
               title={isErr ? task.message || task.targetName : undefined}
             >
               {isErr ? subText : <BindTaskTarget task={task} />}
@@ -935,97 +1086,109 @@ export default function ProductsPage() {
           row.original.errorMsg
         );
         return (
-          <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" variant="default" onClick={() => openAutoBindDialog(row.original)}>
-              <Zap className="mr-1 h-3.5 w-3.5" />
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="outline" onClick={() => openAutoBindDialog(row.original)}>
+              <Zap className="mr-1 h-3.5 w-3.5 text-primary" />
               绑定发货
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => openEditEditor(row.original)}>
-              <Pencil className="mr-1 h-3.5 w-3.5" />
-              编辑详情
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setActiveProd(row.original);
-                setNewStock(String(row.original.stock));
-                setStockOpen(true);
-              }}
-            >
-              改库存
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setActiveProd(row.original);
-                setLinkedKindId(row.original.linkedKindId || "");
-                setLocalCostYuan(
-                  row.original.localCostFen !== null
-                    ? (row.original.localCostFen / 100).toFixed(2)
-                    : "0"
-                );
-                setCostOpen(true);
-              }}
-            >
-              <Link2 className="mr-1 h-3.5 w-3.5" />
-              成本
             </Button>
             {st.bucket === "ON_SALE" ? (
               <Button
                 size="sm"
                 variant="ghost"
-                title="下架"
+                title="下架商品"
                 onClick={() => handleDownShelf(row.original.productId)}
               >
-                <ArrowDown className="h-3.5 w-3.5" />
+                <ArrowDown className="h-3.5 w-3.5 text-slate-600" />
               </Button>
             ) : (
               <Button
                 size="sm"
                 variant="ghost"
-                title="上架"
+                title="上架商品"
                 onClick={() => handlePublish(row.original)}
               >
-                <ArrowUp className="h-3.5 w-3.5" />
+                <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />
               </Button>
             )}
-            {st.bucket !== "ON_SALE" && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-destructive"
-                onClick={() => setDeleteTarget(row.original)}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button size="icon-sm" variant="ghost" aria-label="更多操作" />}
               >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            )}
+                <MoreHorizontal className="h-4 w-4 text-slate-500" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-36">
+                <DropdownMenuItem onClick={() => openEditEditor(row.original)}>
+                  <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                  编辑详情
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setActiveProd(row.original);
+                    setNewStock(String(row.original.stock));
+                    setStockOpen(true);
+                  }}
+                >
+                  修改库存
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setActiveProd(row.original);
+                    setLinkedKindId(row.original.linkedKindId || "");
+                    setLocalCostYuan(
+                      row.original.localCostFen !== null
+                        ? (row.original.localCostFen / 100).toFixed(2)
+                        : "0"
+                    );
+                    setCostOpen(true);
+                  }}
+                >
+                  <Link2 className="mr-1.5 h-3.5 w-3.5" />
+                  成本与卡种
+                </DropdownMenuItem>
+                {st.bucket !== "ON_SALE" && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => setDeleteTarget(row.original)}
+                    >
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                      删除商品
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         );
       },
     },
   ];
 
+  const selectedCount = selectedIds.size;
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">商品管理</h2>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => openAiDialog()}>
-            <Sparkles className="mr-1.5 h-4 w-4" />
-            AI 一键出稿上架
-          </Button>
-          <Button variant="outline" onClick={openCreateEditor}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            创建商品
-          </Button>
-          <Button onClick={handleSync} disabled={syncing}>
-            <RefreshCw className={`mr-1.5 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "同步中..." : "全量同步商品"}
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="商品管理"
+        description="支持 AI 一键出稿、无卡网盘自动发货绑定与批量上下架清理"
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "同步中..." : "全量同步商品"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={openCreateEditor}>
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              创建商品
+            </Button>
+            <Button size="sm" onClick={() => openAiDialog()}>
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+              AI 一键出稿上架
+            </Button>
+          </>
+        }
+      />
 
       <Tabs value={statusTab} onValueChange={setStatusTab}>
         <TabsList>
@@ -1045,6 +1208,46 @@ export default function ProductsPage() {
         searchKeys={["title", "productId", "outerId"]}
         searchPlaceholder="搜索商品标题 / 管家 ID / 商家编码..."
         error={error}
+        selectable
+        getRowId={(r) => r.productId}
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        toolbarExtra={
+          selectedCount > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-cyan-200 bg-cyan-50/70 px-2.5 py-1 text-xs">
+              <span className="font-medium text-cyan-900 tabular-nums">
+                已选 {selectedCount} 项
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                className="bg-white"
+                disabled={bulkRunning}
+                onClick={handleBulkDownShelf}
+              >
+                <ArrowDown className="mr-1 h-3 w-3" />
+                批量下架
+              </Button>
+              <Button
+                size="xs"
+                variant="destructive"
+                disabled={bulkRunning}
+                onClick={() => setBulkDeleteOpen(true)}
+              >
+                <Trash2 className="mr-1 h-3 w-3" />
+                批量删除（非在售）
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={bulkRunning}
+                onClick={() => setSelectedIds(new Set())}
+              >
+                取消
+              </Button>
+            </div>
+          ) : null
+        }
       />
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
@@ -1798,6 +2001,23 @@ export default function ProductsPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction onClick={handleDelete}>确认删除</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认批量删除选中商品？</AlertDialogTitle>
+            <AlertDialogDescription>
+              将调用闲管家开放平台接口永久删除所选非在售商品（当前共选中 {selectedCount} 项），此操作不可恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkRunning}>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBulkDelete} disabled={bulkRunning}>
+              {bulkRunning ? "删除中..." : "确认批量删除"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

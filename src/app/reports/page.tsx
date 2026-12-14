@@ -6,6 +6,7 @@ import { DataTable } from "@/components/data-table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/page-header";
 import { Download } from "lucide-react";
 import { fenToYuan } from "@/lib/format";
 
@@ -52,16 +53,40 @@ export default function ReportsPage() {
 
   const productCols: ColumnDef<ProductStat>[] = [
     { accessorKey: "title", header: "商品" },
-    { accessorKey: "orderCount", header: "订单数" },
-    { accessorKey: "qty", header: "销量" },
-    { accessorKey: "revenueFen", header: "实付营收", cell: ({ row }) => fenToYuan(row.original.revenueFen) },
-    { accessorKey: "costFen", header: "发卡成本", cell: ({ row }) => fenToYuan(row.original.costFen) },
-    { accessorKey: "refundFen", header: "已退款", cell: ({ row }) => fenToYuan(row.original.refundFen) },
+    {
+      accessorKey: "orderCount",
+      header: "订单数",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.orderCount}</span>,
+    },
+    {
+      accessorKey: "qty",
+      header: "销量",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.qty}</span>,
+    },
+    {
+      accessorKey: "revenueFen",
+      header: "实付营收",
+      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.revenueFen)}</span>,
+    },
+    {
+      accessorKey: "costFen",
+      header: "发卡成本",
+      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.costFen)}</span>,
+    },
+    {
+      accessorKey: "refundFen",
+      header: "已退款",
+      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.refundFen)}</span>,
+    },
     {
       accessorKey: "netProfitFen",
       header: "净利润",
       cell: ({ row }) => (
-        <span className={row.original.netProfitFen >= 0 ? "text-emerald-600 font-medium" : "text-destructive"}>
+        <span
+          className={`tabular-nums font-medium ${
+            row.original.netProfitFen >= 0 ? "text-emerald-700" : "text-rose-600"
+          }`}
+        >
           {fenToYuan(row.original.netProfitFen)}
         </span>
       ),
@@ -70,45 +95,66 @@ export default function ReportsPage() {
 
   const supplierCols: ColumnDef<SupplierStat>[] = [
     { accessorKey: "supplierName", header: "供应商" },
-    { accessorKey: "batchCount", header: "采购批次数" },
-    { accessorKey: "quantity", header: "采购卡密数" },
-    { accessorKey: "totalCostFen", header: "采购总额", cell: ({ row }) => fenToYuan(row.original.totalCostFen) },
+    {
+      accessorKey: "batchCount",
+      header: "采购批次数",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.batchCount}</span>,
+    },
+    {
+      accessorKey: "quantity",
+      header: "采购卡密数",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.quantity}</span>,
+    },
+    {
+      accessorKey: "totalCostFen",
+      header: "采购总额",
+      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.totalCostFen)}</span>,
+    },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold tracking-tight">经营报表</h2>
-        <Button render={<a href="/api/reports?format=csv" download />}>
-          <Download className="mr-1.5 h-4 w-4" />
-          导出订单 CSV
-        </Button>
-      </div>
+      <PageHeader
+        title="经营报表"
+        description="按商品与供应商维度统计利润结构，支持导出明细 CSV 对账"
+        actions={
+          <Button size="sm" nativeButton={false} render={<a href="/api/reports?format=csv" download />}>
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            导出订单 CSV
+          </Button>
+        }
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">实付总额</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">实付总额</CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">{fenToYuan(summary.totalRevenueFen)}</CardContent>
+          <CardContent className="text-2xl font-bold tabular-nums text-slate-900">
+            {fenToYuan(summary.totalRevenueFen)}
+          </CardContent>
         </Card>
-        <Card>
+        <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">总成本</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">总成本</CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">{fenToYuan(summary.totalCostFen)}</CardContent>
+          <CardContent className="text-2xl font-bold tabular-nums text-slate-900">
+            {fenToYuan(summary.totalCostFen)}
+          </CardContent>
         </Card>
-        <Card>
+        <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">已退款</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">已退款</CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">{fenToYuan(summary.totalRefundFen)}</CardContent>
+          <CardContent className="text-2xl font-bold tabular-nums text-slate-900">
+            {fenToYuan(summary.totalRefundFen)}
+          </CardContent>
         </Card>
-        <Card>
+        <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">净利润</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">净利润</CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold text-emerald-600">
+          <CardContent className="text-2xl font-bold tabular-nums text-emerald-700">
             {fenToYuan(summary.netProfitFen)}
           </CardContent>
         </Card>

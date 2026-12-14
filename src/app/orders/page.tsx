@@ -6,6 +6,8 @@ import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import {
   Select,
   SelectContent,
@@ -243,16 +245,26 @@ export default function OrdersPage() {
   }
 
   const columns: ColumnDef<OrderRow>[] = [
-    { accessorKey: "orderNo", header: "订单号" },
+    {
+      accessorKey: "orderNo",
+      header: "订单号",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-600">{row.original.orderNo}</span>
+      ),
+    },
     {
       accessorKey: "productTitle",
       header: "商品",
       cell: ({ row }) => (
-        <div className="max-w-xs truncate font-medium">{row.original.productTitle}</div>
+        <div className="max-w-xs truncate font-medium text-slate-900">{row.original.productTitle}</div>
       ),
     },
     { accessorKey: "buyerNick", header: "买家" },
-    { accessorKey: "buyNum", header: "数量" },
+    {
+      accessorKey: "buyNum",
+      header: "数量",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.buyNum}</span>,
+    },
     {
       accessorKey: "orderStatus",
       header: "状态",
@@ -261,24 +273,43 @@ export default function OrdersPage() {
           label: String(row.original.orderStatus),
           variant: "outline" as const,
         };
-        return <Badge variant={meta.variant}>{meta.label}</Badge>;
+        const s = row.original.orderStatus;
+        const tone: StatusTone =
+          s === 22 || s === 23
+            ? "success"
+            : s === 12
+              ? "warning"
+              : s === 11 || s === 21
+                ? "info"
+                : s === 24
+                  ? "danger"
+                  : "neutral";
+        return (
+          <StatusBadge tone={tone} dot>
+            {meta.label}
+          </StatusBadge>
+        );
       },
     },
     {
       accessorKey: "payAmountFen",
       header: "实付",
-      cell: ({ row }) => fenToYuan(row.original.payAmountFen),
+      cell: ({ row }) => <span className="tabular-nums font-medium">{fenToYuan(row.original.payAmountFen)}</span>,
     },
     {
       accessorKey: "costFen",
       header: "成本",
-      cell: ({ row }) => fenToYuan(row.original.costFen),
+      cell: ({ row }) => <span className="tabular-nums text-slate-600">{fenToYuan(row.original.costFen)}</span>,
     },
     {
       accessorKey: "profitFen",
       header: "毛利",
       cell: ({ row }) => (
-        <span className={row.original.profitFen >= 0 ? "text-emerald-600 font-medium" : "text-destructive"}>
+        <span
+          className={`tabular-nums font-medium ${
+            row.original.profitFen >= 0 ? "text-emerald-700" : "text-rose-600"
+          }`}
+        >
           {fenToYuan(row.original.profitFen)}
         </span>
       ),
@@ -286,7 +317,9 @@ export default function OrdersPage() {
     {
       accessorKey: "createTime",
       header: "下单时间",
-      cell: ({ row }) => unixToStr(row.original.createTime),
+      cell: ({ row }) => (
+        <span className="tabular-nums text-xs text-slate-500">{unixToStr(row.original.createTime)}</span>
+      ),
     },
     {
       id: "actions",
@@ -330,29 +363,32 @@ export default function OrdersPage() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">订单与发货</h2>
-        <div className="flex items-center gap-2">
-          <Select value={selectedShop} onValueChange={(v) => setSelectedShop(v ?? "ALL")}>
-            <SelectTrigger className="w-44 h-9">
-              <SelectValue placeholder="全部店铺" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">全部店铺</SelectItem>
-              {shops.map((s) => (
-                <SelectItem key={s.authorizeId} value={s.authorizeId}>
-                  {s.shopName || s.userName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button onClick={handleSync} disabled={syncing}>
-            <RefreshCw className={`mr-1.5 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "同步中..." : "同步订单"}
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="订单与发货"
+        description="按店铺与履约状态筛选订单，查看自动发卡明细与毛利核算"
+        actions={
+          <>
+            <Select value={selectedShop} onValueChange={(v) => setSelectedShop(v ?? "ALL")}>
+              <SelectTrigger className="w-44 h-8 bg-white">
+                <SelectValue placeholder="全部店铺" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">全部店铺</SelectItem>
+                {shops.map((s) => (
+                  <SelectItem key={s.authorizeId} value={s.authorizeId}>
+                    {s.shopName || s.userName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button size="sm" onClick={handleSync} disabled={syncing}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "同步中..." : "同步订单"}
+            </Button>
+          </>
+        }
+      />
 
       <Tabs value={statusTab} onValueChange={setStatusTab}>
         <TabsList>

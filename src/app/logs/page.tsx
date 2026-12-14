@@ -3,8 +3,9 @@
 import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/data-table";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/status-badge";
 import { RefreshCw } from "lucide-react";
 
 interface LogRow {
@@ -39,31 +40,50 @@ export default function LogsPage() {
     {
       accessorKey: "createdAt",
       header: "时间",
-      cell: ({ row }) => new Date(row.original.createdAt).toLocaleString("zh-CN", { hour12: false }),
+      cell: ({ row }) => (
+        <span className="tabular-nums text-xs text-slate-500">
+          {new Date(row.original.createdAt).toLocaleString("zh-CN", { hour12: false })}
+        </span>
+      ),
     },
-    { accessorKey: "action", header: "动作" },
-    { accessorKey: "target", header: "目标" },
+    {
+      accessorKey: "action",
+      header: "动作",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-700">{row.original.action}</span>
+      ),
+    },
+    {
+      accessorKey: "target",
+      header: "目标",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-500">{row.original.target}</span>
+      ),
+    },
     {
       accessorKey: "status",
       header: "状态",
       cell: ({ row }) => (
-        <Badge variant={row.original.status === "SUCCESS" ? "default" : "destructive"}>
-          {row.original.status}
-        </Badge>
+        <StatusBadge tone={row.original.status === "SUCCESS" ? "success" : "danger"} dot>
+          {row.original.status === "SUCCESS" ? "成功" : "异常"}
+        </StatusBadge>
       ),
     },
     { accessorKey: "message", header: "详情" },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold tracking-tight">同步与操作日志</h2>
-        <Button variant="outline" onClick={load} disabled={loading}>
-          <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          刷新
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="同步与操作日志"
+        description="追踪商品、订单、AI 出稿与 Webhook 回调历史记录"
+        actions={
+          <Button size="sm" variant="outline" onClick={load} disabled={loading}>
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            刷新日志
+          </Button>
+        }
+      />
       <DataTable columns={columns} data={list} searchKey="message" searchPlaceholder="搜索日志内容..." />
     </div>
   );

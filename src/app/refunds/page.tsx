@@ -4,8 +4,9 @@ import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import {
   Dialog,
   DialogContent,
@@ -167,13 +168,27 @@ export default function RefundsPage() {
   }
 
   const columns: ColumnDef<RefundRow>[] = [
-    { accessorKey: "refundNo", header: "退款单号" },
-    { accessorKey: "orderNo", header: "订单号" },
+    {
+      accessorKey: "refundNo",
+      header: "退款单号",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-600">{row.original.refundNo}</span>
+      ),
+    },
+    {
+      accessorKey: "orderNo",
+      header: "订单号",
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-600">{row.original.orderNo}</span>
+      ),
+    },
     {
       accessorKey: "refundType",
       header: "类型",
       cell: ({ row }) => (
-        <Badge variant="outline">{row.original.refundType === 1 ? "仅退款" : "退货退款"}</Badge>
+        <StatusBadge tone="neutral">
+          {row.original.refundType === 1 ? "仅退款" : "退货退款"}
+        </StatusBadge>
       ),
     },
     {
@@ -184,19 +199,36 @@ export default function RefundsPage() {
           label: String(row.original.refundStatus),
           variant: "outline" as const,
         };
-        return <Badge variant={meta.variant}>{meta.label}</Badge>;
+        const rs = row.original.refundStatus;
+        const tone: StatusTone =
+          rs === 1 || rs === 8
+            ? "danger"
+            : rs === 2 || rs === 3
+              ? "warning"
+              : rs === 5
+                ? "success"
+                : "neutral";
+        return (
+          <StatusBadge tone={tone} dot>
+            {meta.label}
+          </StatusBadge>
+        );
       },
     },
     {
       accessorKey: "applyAmountFen",
       header: "申请金额",
-      cell: ({ row }) => fenToYuan(row.original.applyAmountFen),
+      cell: ({ row }) => (
+        <span className="tabular-nums font-medium">{fenToYuan(row.original.applyAmountFen)}</span>
+      ),
     },
     { accessorKey: "refundReason", header: "退款原因" },
     {
       accessorKey: "applyTime",
       header: "申请时间",
-      cell: ({ row }) => unixToStr(row.original.applyTime),
+      cell: ({ row }) => (
+        <span className="tabular-nums text-xs text-slate-500">{unixToStr(row.original.applyTime)}</span>
+      ),
     },
     {
       id: "actions",
@@ -234,14 +266,17 @@ export default function RefundsPage() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold tracking-tight">售后退款</h2>
-        <Button onClick={handleSync} disabled={syncing}>
-          <RefreshCw className={`mr-1.5 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-          {syncing ? "同步中..." : "同步售后单"}
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="售后退款"
+        description="处理闲鱼退款申请、查看举证明细与超时节点"
+        actions={
+          <Button size="sm" onClick={handleSync} disabled={syncing}>
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+            {syncing ? "同步中..." : "同步售后单"}
+          </Button>
+        }
+      />
 
       <Tabs value={statusTab} onValueChange={setStatusTab}>
         <TabsList>

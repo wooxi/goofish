@@ -4,8 +4,9 @@ import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/status-badge";
 import {
   Dialog,
   DialogContent,
@@ -93,24 +94,30 @@ export default function PurchasesPage() {
       header: "供应商",
       cell: ({ row }) => row.original.supplier?.name || "未指定",
     },
-    { accessorKey: "quantity", header: "入库数量" },
+    {
+      accessorKey: "quantity",
+      header: "入库数量",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.quantity}</span>,
+    },
     {
       accessorKey: "unitCostFen",
       header: "采购单价",
-      cell: ({ row }) => fenToYuan(row.original.unitCostFen),
+      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.unitCostFen)}</span>,
     },
     {
       accessorKey: "totalCostFen",
       header: "批次总额",
-      cell: ({ row }) => fenToYuan(row.original.totalCostFen),
+      cell: ({ row }) => (
+        <span className="tabular-nums font-medium">{fenToYuan(row.original.totalCostFen)}</span>
+      ),
     },
     {
       accessorKey: "pushedToGoofish",
       header: "闲管家同步",
       cell: ({ row }) => (
-        <Badge variant={row.original.pushedToGoofish ? "default" : "secondary"}>
+        <StatusBadge tone={row.original.pushedToGoofish ? "success" : "neutral"} dot>
           {row.original.pushedToGoofish ? "已推送" : "仅本地"}
-        </Badge>
+        </StatusBadge>
       ),
     },
     {
@@ -128,14 +135,17 @@ export default function PurchasesPage() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold tracking-tight">采购批次台账与供应商</h2>
-        <Button onClick={() => setOpen(true)}>
-          <Plus className="mr-1.5 h-4 w-4" />
-          新增供应商
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="采购与供应商"
+        description="核对卡密采购批次成本台账与供应商渠道名录"
+        actions={
+          <Button size="sm" onClick={() => setOpen(true)}>
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            新增供应商
+          </Button>
+        }
+      />
 
       <Tabs defaultValue="batches">
         <TabsList>

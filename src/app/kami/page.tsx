@@ -4,8 +4,9 @@ import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/status-badge";
 import {
   Dialog,
   DialogContent,
@@ -356,28 +357,38 @@ export default function KamiPage() {
       accessorKey: "kindType",
       header: "类型",
       cell: ({ row }) => (
-        <Badge variant="outline">{row.original.kindType === 1 ? "唯一卡" : "图片"}</Badge>
+        <StatusBadge tone="neutral">{row.original.kindType === 1 ? "唯一卡" : "图片"}</StatusBadge>
       ),
     },
     {
       accessorKey: "stock",
       header: "未售库存",
       cell: ({ row }) => (
-        <Badge variant={row.original.stock <= row.original.stockWarning ? "destructive" : "default"}>
+        <StatusBadge
+          tone={row.original.stock <= row.original.stockWarning ? "danger" : "success"}
+          dot
+          className="tabular-nums"
+        >
           {row.original.stock}
-        </Badge>
+        </StatusBadge>
       ),
     },
-    { accessorKey: "sold", header: "已售" },
+    {
+      accessorKey: "sold",
+      header: "已售",
+      cell: ({ row }) => <span className="tabular-nums">{row.original.sold}</span>,
+    },
     {
       accessorKey: "avgCost",
       header: "均价成本",
-      cell: ({ row }) => `¥${row.original.avgCost || row.original.cost}`,
+      cell: ({ row }) => (
+        <span className="tabular-nums">¥{row.original.avgCost || row.original.cost}</span>
+      ),
     },
     {
       accessorKey: "totalCost",
       header: "未售总成本",
-      cell: ({ row }) => `¥${row.original.totalCost}`,
+      cell: ({ row }) => <span className="tabular-nums">¥{row.original.totalCost}</span>,
     },
     {
       id: "actions",
@@ -456,16 +467,18 @@ export default function KamiPage() {
       accessorKey: "groupType",
       header: "类型",
       cell: ({ row }) => (
-        <Badge variant="outline">{row.original.groupType === 1 ? "普通组合" : "数量组合"}</Badge>
+        <StatusBadge tone="neutral">
+          {row.original.groupType === 1 ? "普通组合" : "数量组合"}
+        </StatusBadge>
       ),
     },
     {
       accessorKey: "status",
       header: "状态",
       cell: ({ row }) => (
-        <Badge variant={row.original.status === 1 ? "default" : "secondary"}>
+        <StatusBadge tone={row.original.status === 1 ? "success" : "neutral"} dot>
           {row.original.status === 1 ? "启用" : "禁用"}
-        </Badge>
+        </StatusBadge>
       ),
     },
     { accessorKey: "modifyTime", header: "更新时间" },
@@ -501,15 +514,15 @@ export default function KamiPage() {
     {
       accessorKey: "unitCostFen",
       header: "成本",
-      cell: ({ row }) => fenToYuan(row.original.unitCostFen),
+      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.unitCostFen)}</span>,
     },
     {
       accessorKey: "status",
       header: "状态",
       cell: ({ row }) => (
-        <Badge variant={row.original.status === "VOID" ? "destructive" : "outline"}>
+        <StatusBadge tone={row.original.status === "VOID" ? "danger" : "info"} dot>
           {row.original.status}
-        </Badge>
+        </StatusBadge>
       ),
     },
     {
@@ -526,41 +539,46 @@ export default function KamiPage() {
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">卡密库与采购入库</h2>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setEditingCatId(null);
-              setCatName("");
-              setCatRemark("");
-              setCatOpen(true);
-            }}
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            新建分类
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setEditingKindId(null);
-              setKindName("");
-              setKindCost("0");
-              setKindWarning("5");
-              setKindOpen(true);
-            }}
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            新建卡种
-          </Button>
-          <Button onClick={handleSync} disabled={syncing}>
-            <RefreshCw className={`mr-1.5 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "同步中..." : "同步卡密库"}
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="卡密库存"
+        description="管理闲管家云端卡种、发卡组合与本地采购卡密批次"
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditingCatId(null);
+                setCatName("");
+                setCatRemark("");
+                setCatOpen(true);
+              }}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              新建分类
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditingKindId(null);
+                setKindName("");
+                setKindCost("0");
+                setKindWarning("5");
+                setKindOpen(true);
+              }}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              新建卡种
+            </Button>
+            <Button size="sm" onClick={handleSync} disabled={syncing}>
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "同步中..." : "同步卡密库"}
+            </Button>
+          </>
+        }
+      />
 
       <Tabs defaultValue="kinds">
         <TabsList>
