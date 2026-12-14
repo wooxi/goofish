@@ -5,13 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  KeyRound,
   ShoppingBag,
   Package,
   RotateCcw,
   Store,
   Settings,
-  ArrowDownToLine,
   BarChart3,
   ScrollText,
   Sparkles,
@@ -42,22 +40,15 @@ const NAV_GROUPS = [
     items: [{ title: "仪表盘", href: "/", icon: LayoutDashboard }],
   },
   {
-    label: "商品与货源",
+    label: "商品与履约",
     items: [
       { title: "商品管理", href: "/products", icon: Package },
-      { title: "卡密库存", href: "/kami", icon: KeyRound },
-      { title: "采购与供应商", href: "/purchases", icon: ArrowDownToLine },
-    ],
-  },
-  {
-    label: "订单与售后",
-    items: [
       { title: "订单与发货", href: "/orders", icon: ShoppingBag },
       { title: "售后退款", href: "/refunds", icon: RotateCcw },
     ],
   },
   {
-    label: "财务与系统",
+    label: "报表与系统",
     items: [
       { title: "经营报表", href: "/reports", icon: BarChart3 },
       { title: "授权店铺", href: "/shops", icon: Store },

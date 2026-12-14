@@ -4,7 +4,6 @@ import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/data-table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { Download } from "lucide-react";
@@ -16,28 +15,18 @@ interface ProductStat {
   orderCount: number;
   qty: number;
   revenueFen: number;
-  costFen: number;
   refundFen: number;
   netProfitFen: number;
-}
-
-interface SupplierStat {
-  supplierName: string;
-  batchCount: number;
-  quantity: number;
-  totalCostFen: number;
 }
 
 export default function ReportsPage() {
   const [summary, setSummary] = React.useState({
     orderCount: 0,
     totalRevenueFen: 0,
-    totalCostFen: 0,
     totalRefundFen: 0,
     netProfitFen: 0,
   });
   const [byProduct, setByProduct] = React.useState<ProductStat[]>([]);
-  const [bySupplier, setBySupplier] = React.useState<SupplierStat[]>([]);
 
   React.useEffect(() => {
     fetch("/api/reports")
@@ -46,7 +35,6 @@ export default function ReportsPage() {
         if (json.ok) {
           setSummary(json.data.summary);
           setByProduct(json.data.byProduct);
-          setBySupplier(json.data.bySupplier);
         }
       });
   }, []);
@@ -69,18 +57,13 @@ export default function ReportsPage() {
       cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.revenueFen)}</span>,
     },
     {
-      accessorKey: "costFen",
-      header: "发卡成本",
-      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.costFen)}</span>,
-    },
-    {
       accessorKey: "refundFen",
       header: "已退款",
       cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.refundFen)}</span>,
     },
     {
       accessorKey: "netProfitFen",
-      header: "净利润",
+      header: "净收益",
       cell: ({ row }) => (
         <span
           className={`tabular-nums font-medium ${
@@ -93,30 +76,11 @@ export default function ReportsPage() {
     },
   ];
 
-  const supplierCols: ColumnDef<SupplierStat>[] = [
-    { accessorKey: "supplierName", header: "供应商" },
-    {
-      accessorKey: "batchCount",
-      header: "采购批次数",
-      cell: ({ row }) => <span className="tabular-nums">{row.original.batchCount}</span>,
-    },
-    {
-      accessorKey: "quantity",
-      header: "采购卡密数",
-      cell: ({ row }) => <span className="tabular-nums">{row.original.quantity}</span>,
-    },
-    {
-      accessorKey: "totalCostFen",
-      header: "采购总额",
-      cell: ({ row }) => <span className="tabular-nums">{fenToYuan(row.original.totalCostFen)}</span>,
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="经营报表"
-        description="按商品与供应商维度统计利润结构，支持导出明细 CSV 对账"
+        description="按商品维度统计实付营收、退款与净收益，支持导出明细 CSV 对账"
         actions={
           <Button size="sm" nativeButton={false} render={<a href="/api/reports?format=csv" download />}>
             <Download className="mr-1.5 h-3.5 w-3.5" />
@@ -128,18 +92,18 @@ export default function ReportsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground">实付总额</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">累计订单</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-bold tabular-nums text-slate-900">
-            {fenToYuan(summary.totalRevenueFen)}
+            {summary.orderCount}
           </CardContent>
         </Card>
         <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground">总成本</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">实付总额</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-bold tabular-nums text-slate-900">
-            {fenToYuan(summary.totalCostFen)}
+            {fenToYuan(summary.totalRevenueFen)}
           </CardContent>
         </Card>
         <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -152,7 +116,7 @@ export default function ReportsPage() {
         </Card>
         <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground">净利润</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">净收益</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-bold tabular-nums text-emerald-700">
             {fenToYuan(summary.netProfitFen)}
@@ -160,18 +124,12 @@ export default function ReportsPage() {
         </Card>
       </div>
 
-      <Tabs defaultValue="product">
-        <TabsList>
-          <TabsTrigger value="product">按商品利润 ({byProduct.length})</TabsTrigger>
-          <TabsTrigger value="supplier">按供应商采购 ({bySupplier.length})</TabsTrigger>
-        </TabsList>
-        <TabsContent value="product" className="pt-3">
-          <DataTable columns={productCols} data={byProduct} searchKey="title" searchPlaceholder="搜索商品..." />
-        </TabsContent>
-        <TabsContent value="supplier" className="pt-3">
-          <DataTable columns={supplierCols} data={bySupplier} searchKey="supplierName" searchPlaceholder="搜索供应商..." />
-        </TabsContent>
-      </Tabs>
+      <DataTable
+        columns={productCols}
+        data={byProduct}
+        searchKey="title"
+        searchPlaceholder="搜索商品..."
+      />
     </div>
   );
 }

@@ -41,7 +41,6 @@ import {
   Pencil,
   ArrowDown,
   ArrowUp,
-  Link2,
   Plus,
   Trash2,
   Zap,
@@ -92,13 +91,10 @@ interface ProductRow {
   stuffStatus: number;
   errorMsg: string;
   specifyPublishTime: string;
-  linkedKindId: string | null;
-  linkedGroupId: string | null;
-  localCostFen: number | null;
   publishShopJson: string;
   skuItemsJson: string;
   channelPvJson: string;
-  deliveryMode?: "nocard" | "group" | "kind" | "manual";
+  deliveryMode?: string;
   deliveryMessage?: string;
 }
 
@@ -127,14 +123,6 @@ interface SkuDraft {
   outer_id: string;
 }
 
-type DeliveryMode = "nocard" | "group" | "kind";
-
-const DELIVERY_MODE_LABELS: Record<DeliveryMode, string> = {
-  nocard: "无卡消息发货（直接发网盘链接）",
-  group: "发卡组合",
-  kind: "单卡种",
-};
-
 export default function ProductsPage() {
   const [list, setList] = React.useState<ProductRow[]>([]);
   const [error, setError] = React.useState<string | null>(null);
@@ -144,28 +132,17 @@ export default function ProductsPage() {
   const [syncing, setSyncing] = React.useState(false);
   const [statusTab, setStatusTab] = React.useState("ALL");
 
-  // Stock & Cost dialogs
+  // 库存弹窗
   const [stockOpen, setStockOpen] = React.useState(false);
   const [activeProd, setActiveProd] = React.useState<ProductRow | null>(null);
   const [newStock, setNewStock] = React.useState("0");
 
-  const [costOpen, setCostOpen] = React.useState(false);
-  const [linkedKindId, setLinkedKindId] = React.useState("");
-  const [localCostYuan, setLocalCostYuan] = React.useState("0");
-
-  // Auto-bind queue dialog & state
+  // 无卡消息自动发货队列弹窗
   const { tasks: bindTasks, refresh: refreshBindQueue } = useBindQueueState();
-  const [kamiGroups, setKamiGroups] = React.useState<Array<{ groupId: string; groupName: string }>>([]);
-  const [kamiKinds, setKamiKinds] = React.useState<Array<{ kindId: string; kindName: string }>>([]);
   const [bindOpen, setBindOpen] = React.useState(false);
   const [bindProd, setBindProd] = React.useState<ProductRow | null>(null);
-  const [bindMode, setBindMode] = React.useState<DeliveryMode>("nocard");
-  const [bindTargetName, setBindTargetName] = React.useState("");
-  const [bindTargetId, setBindTargetId] = React.useState("");
-  const [bindTemplate, setBindTemplate] = React.useState("卡密单发");
   const [bindDeliveryMessage, setBindDeliveryMessage] = React.useState("");
   const [defaultDeliveryTemplate, setDefaultDeliveryTemplate] = React.useState("");
-  const [bindSingleSend, setBindSingleSend] = React.useState(false);
   const [bindAutoPublish, setBindAutoPublish] = React.useState(true);
   const [bindSubmitting, setBindSubmitting] = React.useState(false);
 
@@ -233,14 +210,9 @@ export default function ProductsPage() {
   const load = React.useCallback(async () => {
     setError(null);
     try {
-      const [pRes, sRes, kRes] = await Promise.all([
-        fetch("/api/products"),
-        fetch("/api/shops"),
-        fetch("/api/kami"),
-      ]);
+      const [pRes, sRes] = await Promise.all([fetch("/api/products"), fetch("/api/shops")]);
       const pJson = await pRes.json();
       const sJson = await sRes.json();
-      const kJson = await kRes.json();
       if (pJson.ok) setList(pJson.data.list || []);
       else setError(pJson.error || "商品列表加载失败");
       if (sJson.ok) {
@@ -250,10 +222,6 @@ export default function ProductsPage() {
           if (!fUserName) setFUserName(shopList[0].userName);
           if (!aiUserName) setAiUserName(shopList[0].userName);
         }
-      }
-      if (kJson.ok) {
-        setKamiGroups(kJson.data.groups || []);
-        setKamiKinds(kJson.data.kinds || []);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "商品数据加载失败，请稍后重试");
@@ -705,79 +673,15 @@ export default function ProductsPage() {
     }
   }
 
-  async function handleSaveLink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeProd) return;
-    try {
-      const res = await fetch("/api/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "linkKami",
-          product_id: activeProd.productId,
-          linked_kind_id: linkedKindId.trim() || null,
-          local_cost_fen: localCostYuan ? Math.round(Number(localCostYuan) * 100) : null,
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success("已绑定");
-      setCostOpen(false);
-      await load();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "保存失败");
-    }
-  }
-
   function openAutoBindDialog(prod: ProductRow) {
     setBindProd(prod);
     const existingTask = bindTaskMap.get(prod.productId);
     const st = getProductDisplayStatus(prod.productStatus, prod.publishStatus, prod.errorMsg);
     if (existingTask) {
-      const mode: DeliveryMode =
-        existingTask.mode === "kind" || existingTask.mode === "group"
-          ? existingTask.mode
-          : "nocard";
-      setBindMode(mode);
-      setBindTargetId(existingTask.targetId || "");
-      setBindTargetName(existingTask.targetName || "");
-      setBindDeliveryMessage(existingTask.deliveryMessage || "");
-      setBindTemplate(existingTask.templateName || "卡密单发");
-      setBindSingleSend(Boolean(existingTask.singleSend));
+      setBindDeliveryMessage(existingTask.deliveryMessage || prod.deliveryMessage || defaultDeliveryTemplate);
       setBindAutoPublish(Boolean(existingTask.autoPublish));
-    } else if (prod.deliveryMode === "nocard") {
-      setBindMode("nocard");
-      setBindTargetId("");
-      setBindTargetName("");
-      setBindDeliveryMessage(prod.deliveryMessage || defaultDeliveryTemplate);
-      setBindTemplate("卡密单发");
-      setBindSingleSend(false);
-      setBindAutoPublish(st.bucket !== "ON_SALE");
-    } else if (prod.linkedGroupId) {
-      setBindMode("group");
-      setBindTargetId(prod.linkedGroupId);
-      const found = kamiGroups.find((g) => g.groupId === prod.linkedGroupId);
-      setBindTargetName(found?.groupName || "");
-      setBindDeliveryMessage("");
-      setBindTemplate("卡密单发");
-      setBindSingleSend(false);
-      setBindAutoPublish(st.bucket !== "ON_SALE");
-    } else if (prod.linkedKindId) {
-      const foundKind = kamiKinds.find((k) => k.kindId === prod.linkedKindId);
-      setBindMode("kind");
-      setBindTargetId(prod.linkedKindId);
-      setBindTargetName(foundKind?.kindName || "");
-      setBindDeliveryMessage("");
-      setBindTemplate("卡密单发");
-      setBindSingleSend(false);
-      setBindAutoPublish(st.bucket !== "ON_SALE");
     } else {
-      setBindMode("group");
-      setBindTargetId("");
-      setBindTargetName("");
-      setBindDeliveryMessage(defaultDeliveryTemplate);
-      setBindTemplate("卡密单发");
-      setBindSingleSend(false);
+      setBindDeliveryMessage(prod.deliveryMessage || defaultDeliveryTemplate);
       setBindAutoPublish(st.bucket !== "ON_SALE");
     }
     setBindOpen(true);
@@ -786,12 +690,8 @@ export default function ProductsPage() {
   async function handleEnqueueBind(e: React.FormEvent) {
     e.preventDefault();
     if (!bindProd) return;
-    if (bindMode === "nocard" && !bindDeliveryMessage.trim()) {
+    if (!bindDeliveryMessage.trim()) {
       toast.error("请填写发货附言");
-      return;
-    }
-    if (bindMode !== "nocard" && !bindTargetName.trim()) {
-      toast.error("请选择或填写目标发卡组合 / 卡种名称");
       return;
     }
     setBindSubmitting(true);
@@ -803,24 +703,16 @@ export default function ProductsPage() {
           action: "enqueue",
           productId: bindProd.productId,
           productTitle: bindProd.title,
-          mode: bindMode,
-          ...(bindMode === "nocard"
-            ? {
-                deliveryMessage: bindDeliveryMessage.trim(),
-                targetName: "无卡消息",
-              }
-            : {
-                targetId: bindTargetId,
-                targetName: bindTargetName.trim(),
-              }),
-          templateName: bindTemplate.trim() || "卡密单发",
-          singleSend: bindSingleSend,
+          mode: "nocard",
+          deliveryMessage: bindDeliveryMessage.trim(),
+          targetName: "无卡消息",
+          singleSend: false,
           autoPublish: bindAutoPublish,
         }),
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error);
-      toast.success("已加入 Chrome 扩展自动绑定队列");
+      toast.success("已加入无卡消息自动配置队列");
       setBindOpen(false);
       await refreshBindQueue(false);
     } catch (err) {
@@ -927,7 +819,6 @@ export default function ProductsPage() {
           deliveryMode: "nocard",
           deliveryMessage: aiDeliveryMessage.trim(),
           targetName: "无卡消息",
-          templateName: bindTemplate.trim() || "卡密单发",
           autoPublish: true,
         }),
       });
@@ -1001,18 +892,14 @@ export default function ProductsPage() {
       header: "发货方式",
       cell: ({ row }) => {
         const prod = row.original;
-        const mode = prod.deliveryMode;
         const task = bindTaskMap.get(prod.productId);
-        const meta = mode
-          ? getDeliveryModeLabel(mode)
-          : { label: "未配置", tone: "neutral" as StatusTone };
-        const preview =
-          mode === "nocard"
-            ? prod.deliveryMessage || task?.deliveryMessage || ""
-            : task?.targetName || prod.linkedKindId || "";
+        const preview = prod.deliveryMessage || task?.deliveryMessage || "";
+        const hasMsg = Boolean(preview.trim());
         return (
-          <div className="max-w-[140px] space-y-1">
-            <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
+          <div className="max-w-[160px] space-y-1">
+            <StatusBadge tone={hasMsg ? "info" : "neutral"}>
+              {hasMsg ? "无卡消息" : "未配附言"}
+            </StatusBadge>
             {preview && (
               <div className="truncate text-[11px] text-muted-foreground" title={preview}>
                 {preview.replace(/\s+/g, " ").slice(0, 48)}
@@ -1021,15 +908,6 @@ export default function ProductsPage() {
           </div>
         );
       },
-    },
-    {
-      accessorKey: "localCostFen",
-      header: "本地成本",
-      cell: ({ row }) => (
-        <span className="tabular-nums text-slate-600">
-          {row.original.localCostFen !== null ? fenToYuan(row.original.localCostFen) : "-"}
-        </span>
-      ),
     },
     {
       accessorKey: "stock",
@@ -1083,7 +961,7 @@ export default function ProductsPage() {
           <div className="flex items-center gap-1">
             <Button size="sm" variant="outline" onClick={() => openAutoBindDialog(row.original)}>
               <Zap className="mr-1 h-3.5 w-3.5 text-primary" />
-              绑定发货
+              配置发货
             </Button>
             {st.bucket === "ON_SALE" ? (
               <Button
@@ -1123,21 +1001,6 @@ export default function ProductsPage() {
                   }}
                 >
                   修改库存
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    setActiveProd(row.original);
-                    setLinkedKindId(row.original.linkedKindId || "");
-                    setLocalCostYuan(
-                      row.original.localCostFen !== null
-                        ? (row.original.localCostFen / 100).toFixed(2)
-                        : "0"
-                    );
-                    setCostOpen(true);
-                  }}
-                >
-                  <Link2 className="mr-1.5 h-3.5 w-3.5" />
-                  成本与卡种
                 </DropdownMenuItem>
                 {st.bucket !== "ON_SALE" && (
                   <>
@@ -1657,32 +1520,6 @@ export default function ProductsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={costOpen} onOpenChange={setCostOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>绑定成本与卡种</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveLink} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>卡种 ID</Label>
-              <Input value={linkedKindId} onChange={(e) => setLinkedKindId(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>单件固定成本（元）</Label>
-              <Input
-                type="number"
-                step="0.01"
-                value={localCostYuan}
-                onChange={(e) => setLocalCostYuan(e.target.value)}
-              />
-            </div>
-            <DialogFooter>
-              <Button type="submit">保存</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={aiOpen} onOpenChange={setAiOpen}>
         <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -1747,7 +1584,7 @@ export default function ProductsPage() {
                   rows={3}
                   value={aiTopic}
                   onChange={(e) => setAiTopic(e.target.value)}
-                  placeholder="例如：网盘会员年卡，稳定秒发，售后包换"
+                  placeholder="例如：离线大屏抽奖神器，单文件免安装双击即用，拍下秒发网盘链接"
                 />
               </div>
               <div className="grid content-start gap-3 sm:grid-cols-2">
@@ -1795,7 +1632,7 @@ export default function ProductsPage() {
               disabled={aiGenerating}
             >
               <Sparkles className="mr-1.5 h-4 w-4" />
-              {aiGenerating ? "生成中..." : "✨ AI 生成标题/详情/发货消息"}
+              {aiGenerating ? "生成中..." : "AI 生成标题、详情与发货附言"}
             </Button>
 
             <div className="space-y-1.5">
@@ -1841,137 +1678,47 @@ export default function ProductsPage() {
       <Dialog open={bindOpen} onOpenChange={setBindOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>自动发货绑定队列</DialogTitle>
+            <DialogTitle>配置无卡消息自动发货</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleEnqueueBind} className="space-y-4">
             <div className="text-xs text-muted-foreground">
               商品：{bindProd?.title}（<span className="font-mono">{bindProd?.productId}</span>）
             </div>
-            <div className="space-y-1.5">
-              <Label>内容方式</Label>
-              <Select
-                value={bindMode}
-                onValueChange={(v) => {
-                  const next: DeliveryMode =
-                    v === "kind" || v === "group" ? v : "nocard";
-                  setBindMode(next);
-                  setBindTargetId("");
-                  setBindTargetName("");
-                  if (next === "nocard" && !bindDeliveryMessage) {
-                    setBindDeliveryMessage(defaultDeliveryTemplate);
-                  }
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue>{DELIVERY_MODE_LABELS[bindMode]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="nocard">无卡消息发货（直接发网盘链接）</SelectItem>
-                  <SelectItem value="group">发卡组合（推荐）</SelectItem>
-                  <SelectItem value="kind">单卡种</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="rounded-lg border border-cyan-200/80 bg-cyan-50/70 px-3 py-2 text-xs text-cyan-900">
+              将自动在闲管家设置「无卡 + 闲鱼消息 + 自动执行无需物流发货」并写入以下发货附言。
             </div>
-            {bindMode === "nocard" ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>发货附言</Label>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => setBindDeliveryMessage(defaultDeliveryTemplate)}
-                  >
-                    套用默认模板
-                  </Button>
-                </div>
-                <Textarea
-                  rows={6}
-                  maxLength={800}
-                  value={bindDeliveryMessage}
-                  onChange={(e) => setBindDeliveryMessage(e.target.value)}
-                  placeholder="网盘链接 + 提取码 + 买家使用说明"
-                  required
-                />
-                <div className="text-right text-[11px] text-muted-foreground">
-                  {bindDeliveryMessage.length} / 800
-                </div>
-              </div>
-            ) : (
-              <>
             <div className="space-y-1.5">
-              <Label>{bindMode === "group" ? "选择已同步发卡组合" : "选择已同步卡种"}</Label>
-              <Select
-                value={bindTargetId || "__manual__"}
-                onValueChange={(val) => {
-                  if (!val || val === "__manual__") {
-                    setBindTargetId("");
-                    return;
-                  }
-                  setBindTargetId(val);
-                  if (bindMode === "group") {
-                    const g = kamiGroups.find((x) => x.groupId === val);
-                    if (g) setBindTargetName(g.groupName);
-                  } else {
-                    const k = kamiKinds.find((x) => x.kindId === val);
-                    if (k) setBindTargetName(k.kindName);
-                  }
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="请选择（或下方手填精确名称）" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__manual__">-- 手动输入名称 --</SelectItem>
-                  {bindMode === "group"
-                    ? kamiGroups.map((g) => (
-                        <SelectItem key={g.groupId} value={g.groupId}>
-                          {g.groupName}
-                        </SelectItem>
-                      ))
-                    : kamiKinds.map((k) => (
-                        <SelectItem key={k.kindId} value={k.kindId}>
-                          {k.kindName}
-                        </SelectItem>
-                      ))}
-                </SelectContent>
-              </Select>
-              <Input
-                value={bindTargetName}
-                onChange={(e) => setBindTargetName(e.target.value)}
-                placeholder={bindMode === "group" ? "输入精确发卡组合名称" : "输入精确卡种名称"}
+              <div className="flex items-center justify-between gap-2">
+                <Label>发货附言</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setBindDeliveryMessage(defaultDeliveryTemplate)}
+                >
+                  套用默认模板
+                </Button>
+              </div>
+              <Textarea
+                rows={6}
+                maxLength={800}
+                value={bindDeliveryMessage}
+                onChange={(e) => setBindDeliveryMessage(e.target.value)}
+                placeholder="网盘链接 + 提取码 + 买家使用说明"
                 required
               />
+              <div className="text-right text-[11px] text-muted-foreground tabular-nums">
+                {bindDeliveryMessage.length} / 800
+              </div>
             </div>
-              </>
-            )}
-            {bindMode !== "nocard" && (
-            <div className="space-y-1.5">
-              <Label>内容模板名称</Label>
-              <Input
-                value={bindTemplate}
-                onChange={(e) => setBindTemplate(e.target.value)}
-                placeholder="卡密单发"
-              />
-            </div>
-            )}
             <div className="space-y-2 pt-1">
-              {bindMode !== "nocard" && (
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox
-                  checked={bindSingleSend}
-                  onCheckedChange={(c) => setBindSingleSend(Boolean(c))}
-                />
-                同时勾选「卡密单发」（独立消息再发一次卡密）
-              </label>
-              )}
               <label className="flex items-center gap-2 text-sm cursor-pointer">
                 <Checkbox
                   checked={bindAutoPublish}
                   onCheckedChange={(c) => setBindAutoPublish(Boolean(c))}
                 />
-                网页绑定成功后自动调 OpenAPI 上架商品
+                网页配置成功后自动调 OpenAPI 上架商品
               </label>
             </div>
             <DialogFooter>
@@ -1979,7 +1726,7 @@ export default function ProductsPage() {
                 取消
               </Button>
               <Button type="submit" disabled={bindSubmitting}>
-                {bindSubmitting ? "提交中..." : "加入自动绑定队列"}
+                {bindSubmitting ? "提交中..." : "加入自动配置队列"}
               </Button>
             </DialogFooter>
           </form>

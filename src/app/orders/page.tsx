@@ -4,7 +4,6 @@ import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
@@ -45,7 +44,6 @@ interface OrderRow {
   orderStatus: number;
   refundStatus: number;
   payAmountFen: number;
-  costFen: number;
   profitFen: number;
   createTime: number;
 }
@@ -55,20 +53,6 @@ interface ShopOption {
   shopName: string;
   userName: string;
 }
-
-interface OrderKamItem {
-  card_no: string;
-  card_pwd: string;
-  cost: number;
-  sold_type: number;
-}
-
-const SOLD_TYPE_MAP: Record<number, string> = {
-  11: "自动发货",
-  12: "手动发货",
-  21: "手动提卡",
-  22: "手动标识已售",
-};
 
 export default function OrdersPage() {
   const [list, setList] = React.useState<OrderRow[]>([]);
@@ -80,7 +64,6 @@ export default function OrdersPage() {
 
   const [sendOpen, setSendOpen] = React.useState(false);
   const [activeOrder, setActiveOrder] = React.useState<OrderRow | null>(null);
-  const [sendWay, setSendWay] = React.useState<1 | 2>(2);
 
   const [priceOpen, setPriceOpen] = React.useState(false);
   const [newPriceYuan, setNewPriceYuan] = React.useState("0");
@@ -88,7 +71,6 @@ export default function OrdersPage() {
   const [detailOpen, setDetailOpen] = React.useState(false);
   const [detailLoading, setDetailLoading] = React.useState(false);
   const [detailData, setDetailData] = React.useState<Record<string, unknown> | null>(null);
-  const [kamList, setKamList] = React.useState<OrderKamItem[]>([]);
 
   const load = React.useCallback(async () => {
     setError(null);
@@ -179,7 +161,6 @@ export default function OrdersPage() {
     setDetailOpen(true);
     setDetailLoading(true);
     setDetailData(null);
-    setKamList([]);
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -189,7 +170,6 @@ export default function OrdersPage() {
       const json = await res.json();
       if (!json.ok) throw new Error(json.error);
       setDetailData(json.data.detail);
-      setKamList(json.data.kams ?? []);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "获取详情失败");
@@ -207,7 +187,7 @@ export default function OrdersPage() {
         body: JSON.stringify({
           action: "dummySend",
           order_no: activeOrder.orderNo,
-          send_way: sendWay,
+          send_way: 1,
         }),
       });
       const json = await res.json();
@@ -297,20 +277,15 @@ export default function OrdersPage() {
       cell: ({ row }) => <span className="tabular-nums font-medium">{fenToYuan(row.original.payAmountFen)}</span>,
     },
     {
-      accessorKey: "costFen",
-      header: "成本",
-      cell: ({ row }) => <span className="tabular-nums text-slate-600">{fenToYuan(row.original.costFen)}</span>,
-    },
-    {
       accessorKey: "profitFen",
-      header: "毛利",
+      header: "净收益",
       cell: ({ row }) => (
         <span
           className={`tabular-nums font-medium ${
             row.original.profitFen >= 0 ? "text-emerald-700" : "text-rose-600"
           }`}
         >
-          {fenToYuan(row.original.profitFen)}
+          {fenToYuan(row.original.payAmountFen)}
         </span>
       ),
     },
@@ -328,19 +303,18 @@ export default function OrdersPage() {
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="outline" onClick={() => handleOpenDetail(row.original)}>
             <Eye className="mr-1 h-3.5 w-3.5" />
-            详情/卡密
+            查看详情
           </Button>
           {row.original.orderStatus === 12 && (
             <Button
               size="sm"
               onClick={() => {
                 setActiveOrder(row.original);
-                setSendWay(2);
                 setSendOpen(true);
               }}
             >
               <Send className="mr-1 h-3.5 w-3.5" />
-              发卡
+              无需物流发货
             </Button>
           )}
           {row.original.orderStatus === 11 && (
@@ -366,7 +340,7 @@ export default function OrdersPage() {
     <div className="space-y-5">
       <PageHeader
         title="订单与发货"
-        description="按店铺与履约状态筛选订单，查看自动发卡明细与毛利核算"
+        description="按店铺与履约状态筛选订单，支持无需物流手动补发与订单详情查验"
         actions={
           <>
             <Select value={selectedShop} onValueChange={(v) => setSelectedShop(v ?? "ALL")}>
@@ -437,32 +411,12 @@ export default function OrdersPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">实付 / 数量</span>
-                    <span>{fenToYuan(activeOrder?.payAmountFen)} × {activeOrder?.buyNum}</span>
+                    <span className="tabular-nums">{fenToYuan(activeOrder?.payAmountFen)} × {activeOrder?.buyNum}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">卖家备注</span>
                     <span>{String(detailData?.seller_remark || "-")}</span>
                   </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="font-medium">发出卡密明细 ({kamList.length})</div>
-                  {kamList.length === 0 ? (
-                    <div className="rounded-lg border p-3 text-muted-foreground">暂无卡密记录</div>
-                  ) : (
-                    <div className="space-y-2">
-                      {kamList.map((k, idx) => (
-                        <div key={idx} className="rounded-lg border p-3 font-mono text-xs space-y-1">
-                          <div className="flex justify-between">
-                            <span>卡号：{k.card_no}</span>
-                            <Badge variant="outline">{SOLD_TYPE_MAP[k.sold_type] ?? k.sold_type}</Badge>
-                          </div>
-                          <div>卡密：{k.card_pwd}</div>
-                          <div className="text-muted-foreground">成本：{fenToYuan(k.cost)}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </>
             )}
@@ -473,23 +427,18 @@ export default function OrdersPage() {
       <Dialog open={sendOpen} onOpenChange={setSendOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>无需物流发货</DialogTitle>
+            <DialogTitle>确认无需物流发货？</DialogTitle>
           </DialogHeader>
-          <div className="space-y-3 py-2">
-            <Button
-              variant={sendWay === 2 ? "default" : "outline"}
-              className="w-full justify-start"
-              onClick={() => setSendWay(2)}
-            >
-              方式 2：发卡密并更新订单状态
-            </Button>
-            <Button
-              variant={sendWay === 1 ? "default" : "outline"}
-              className="w-full justify-start"
-              onClick={() => setSendWay(1)}
-            >
-              方式 1：仅更新订单状态
-            </Button>
+          <div className="space-y-2 py-2 text-sm text-muted-foreground">
+            <p>
+              订单号：<span className="font-mono text-foreground">{activeOrder?.orderNo}</span>
+            </p>
+            <p>
+              商品：<span className="text-foreground">{activeOrder?.productTitle}</span>
+            </p>
+            <p className="text-xs">
+              将调用闲管家官方接口更新订单为已发货状态（无卡消息发货场景下，买家已在拍下后自动收到闲鱼发货附言）。
+            </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSendOpen(false)}>

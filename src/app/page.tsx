@@ -16,7 +16,7 @@ import {
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { fenToYuan, unixToStr } from "@/lib/format";
 import {
-  KeyRound,
+  Package,
   RefreshCw,
   ShoppingBag,
   Sparkles,
@@ -30,29 +30,29 @@ interface DashboardData {
     orderCount: number;
     pendingShipCount: number;
     pendingRefundCount: number;
-    totalKamiStock: number;
+    totalProductCount: number;
+    onSaleProductCount: number;
+    nocardReadyCount: number;
     totalRevenueFen: number;
-    totalCostFen: number;
+    totalRefundFen: number;
     totalProfitFen: number;
-    totalPurchaseFen: number;
   };
-  lowStockKinds: Array<{
-    id: number;
-    kindId: string;
-    kindName: string;
-    stock: number;
-    stockWarning: number;
-  }>;
   expiringShops: Array<{
     id: number;
     shopName: string;
     userName: string;
     authorizeExpires: number;
   }>;
+  failedBindTasks: Array<{
+    id: number;
+    productId: string;
+    productTitle: string;
+    status: string;
+    message: string;
+  }>;
   trend: Array<{
     date: string;
     revenue: number;
-    cost: number;
     profit: number;
   }>;
   logs: Array<{
@@ -67,8 +67,7 @@ interface DashboardData {
 
 const chartConfig = {
   revenue: { label: "实付营收", color: "var(--chart-1)" },
-  cost: { label: "发卡成本", color: "var(--chart-2)" },
-  profit: { label: "净毛利", color: "var(--chart-3)" },
+  profit: { label: "净收益", color: "var(--chart-3)" },
 } satisfies ChartConfig;
 
 export default function DashboardPage() {
@@ -113,15 +112,12 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="经营总览"
-        description="实时追踪闲鱼店铺营收、净毛利、履约待办与同步异常预警"
+        description="面向闲鱼无卡消息自动发货的营收统计、商品状态与同步预警中控"
         actions={
           <>
             <Button variant="outline" size="sm" onClick={load} disabled={loading}>
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               刷新数据
-            </Button>
-            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/kami" />}>
-              采购入库
             </Button>
             <Button size="sm" nativeButton={false} render={<Link href="/products?ai=1" />}>
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
@@ -144,14 +140,14 @@ export default function DashboardPage() {
               {fenToYuan(kpi?.totalRevenueFen)}
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-              累计订单 {kpi?.orderCount ?? 0} 单，采购 {fenToYuan(kpi?.totalPurchaseFen)}
+              累计订单 {kpi?.orderCount ?? 0} 单
             </p>
           </CardContent>
         </Card>
 
         <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground">净毛利润</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">净收益</CardTitle>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
               <TrendingUp className="h-4 w-4" />
             </div>
@@ -161,24 +157,24 @@ export default function DashboardPage() {
               {fenToYuan(kpi?.totalProfitFen)}
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-              对应发卡成本 {fenToYuan(kpi?.totalCostFen)}
+              已退款 {fenToYuan(kpi?.totalRefundFen)}
             </p>
           </CardContent>
         </Card>
 
         <Card className="border-border/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground">卡密剩余库存</CardTitle>
+            <CardTitle className="text-xs font-medium text-muted-foreground">在售商品</CardTitle>
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-              <KeyRound className="h-4 w-4" />
+              <Package className="h-4 w-4" />
             </div>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {kpi?.totalKamiStock ?? 0}
+              {kpi?.onSaleProductCount ?? 0}
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-              低库存预警 {data?.lowStockKinds.length ?? 0} 个卡种
+              共 {kpi?.totalProductCount ?? 0} 件，已配附言 {kpi?.nocardReadyCount ?? 0} 件
             </p>
           </CardContent>
         </Card>
@@ -207,20 +203,18 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <CardTitle className="text-base text-slate-900">近 7 日营收趋势（元）</CardTitle>
-                <p className="mt-0.5 text-xs text-muted-foreground">按订单实付营收、发卡成本与净毛利统计</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  按订单实付营收与扣除退款后的净收益统计
+                </p>
               </div>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-xs bg-[var(--chart-1)]" />
-                  营收
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-xs bg-[var(--chart-2)]" />
-                  成本
+                  实付营收
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-xs bg-[var(--chart-3)]" />
-                  毛利
+                  净收益
                 </span>
               </div>
             </div>
@@ -233,7 +227,6 @@ export default function DashboardPage() {
                 <YAxis tickLine={false} axisLine={false} fontSize={12} stroke="#64748b" />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Bar dataKey="revenue" fill="var(--color-revenue)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="cost" fill="var(--color-cost)" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="profit" fill="var(--color-profit)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ChartContainer>
@@ -245,7 +238,9 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle className="text-base text-slate-900">预警与最近动态</CardTitle>
-                <p className="mt-0.5 text-xs text-muted-foreground">店铺到期、低库存与接口同步流水</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  店铺授权到期、无卡配置异常与接口同步流水
+                </p>
               </div>
               <Button variant="ghost" size="xs" nativeButton={false} render={<Link href="/logs" />}>
                 全部日志
@@ -254,7 +249,20 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
             <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-500">经营预警</div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">系统预警</span>
+                {(data?.failedBindTasks ?? []).length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    nativeButton={false}
+                    render={<Link href="/products" />}
+                  >
+                    前往商品页处理
+                  </Button>
+                )}
+              </div>
+
               {(data?.expiringShops ?? []).map((s) => (
                 <div
                   key={s.id}
@@ -266,27 +274,27 @@ export default function DashboardPage() {
                   <StatusBadge tone="danger">{unixToStr(s.authorizeExpires)}</StatusBadge>
                 </div>
               ))}
-              {(data?.lowStockKinds ?? []).length === 0 ? (
-                (data?.expiringShops ?? []).length === 0 && (
-                  <div className="rounded-lg border border-dashed border-border/80 bg-slate-50/60 px-3 py-3 text-xs text-muted-foreground">
-                    暂无店铺到期或低库存预警
-                  </div>
-                )
-              ) : (
-                <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-slate-50/40">
-                  {data?.lowStockKinds.map((k) => (
-                    <div
-                      key={k.kindId}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                    >
-                      <span className="truncate font-medium text-slate-800">{k.kindName}</span>
-                      <StatusBadge tone={k.stock === 0 ? "danger" : "warning"} dot>
-                        余 {k.stock}
-                      </StatusBadge>
-                    </div>
-                  ))}
+
+              {(data?.failedBindTasks ?? []).map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs"
+                >
+                  <span className="min-w-0 flex-1 truncate font-medium text-amber-900">
+                    配置异常：{t.productTitle}
+                  </span>
+                  <StatusBadge tone="danger">
+                    {t.status === "NEED_LOGIN" ? "需扫码" : "失败"}
+                  </StatusBadge>
                 </div>
-              )}
+              ))}
+
+              {(data?.expiringShops ?? []).length === 0 &&
+                (data?.failedBindTasks ?? []).length === 0 && (
+                  <div className="rounded-lg border border-dashed border-border/80 bg-slate-50/60 px-3 py-3 text-xs text-muted-foreground">
+                    暂无店铺授权到期或自动配置异常预警
+                  </div>
+                )}
             </div>
 
             <div className="space-y-2 border-t border-border/60 pt-3">

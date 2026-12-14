@@ -66,9 +66,7 @@ export function getDeliveryModeLabel(mode: string): {
   variant: "default" | "secondary" | "destructive" | "outline";
 } {
   if (mode === "nocard") return { label: "无卡消息", tone: "info", variant: "default" };
-  if (mode === "group") return { label: "发卡组合", tone: "neutral", variant: "secondary" };
-  if (mode === "kind") return { label: "单卡种", tone: "neutral", variant: "outline" };
-  return { label: "手动", tone: "neutral", variant: "outline" };
+  return { label: "待配置", tone: "neutral", variant: "outline" };
 }
 
 function truncateText(text: string, max = 48): string {
@@ -341,7 +339,7 @@ export function ExtBindStatus({
             <div>
               <CardTitle className="text-base text-slate-900">浏览器自动绑定助手</CardTitle>
               <p className="text-xs text-muted-foreground">
-                自动配置无卡消息、发卡组合并回执触发上架
+                自动配置无卡消息发货附言并回执触发上架
               </p>
             </div>
           </div>
