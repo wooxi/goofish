@@ -13,12 +13,12 @@ const generateSchema = z.object({
   extraNotes: z.string().trim().optional().default(""),
 });
 
-const SYSTEM_PROMPT = `你是闲鱼资深虚拟资源卖家文案助手。根据用户提供的商品主题/卖点，生成一条可直接发布的闲鱼商品文案。
-必须且只能输出一个严格合法的 JSON 对象（禁止输出 JSON 以外的任何解释或多余文字，不要包在 markdown 代码块里也可以，若输出代码块必须只包含 JSON），字段要求：
+const SYSTEM_PROMPT = `你是闲鱼资深虚拟资源卖家文案助手。根据用户提供的商品主题/卖点，生成一条可直接发布且符合平台机审规则的闲鱼商品文案。
+必须且只能输出一个严格合法的 JSON 对象（禁止输出 JSON 以外的任何解释或多余文字，若输出代码块必须只包含 JSON），字段要求：
 {
-  "title": string,            // 商品标题：不超过30个汉字（60字节），必须包含「【24小时秒发】」或「【自动秒发】」，严禁出现：微信、VX、加V、盗版、破解
-  "content": string,          // 商品描述：120-300个汉字的自然卖家文案，先讲清买家能得到什么（资源内容/交付物），再说明拍下后自动秒发、无需等待，最后一句友好的售后承诺（链接失效免费补发）
-  "deliveryMessage": string,  // 发货附言：简洁、可直接粘贴到后台发货附言输入框，不超过750字；若提供了网盘链接/提取码必须原样完整写入
+  "title": string,            // 商品标题：严格不超过30个汉字（含标点与前缀），必须以「【24小时秒发】」或「【自动秒发】」开头；全用不懂技术的普通人日常搜索大白话与核心量化词（如页数/册数/题数/可打印/免安装等），严禁出现极客术语（开源/GitHub/脚本）与违禁词（微信、VX、加V、Q群、盗版、破解、永久免费、百度网盘、夸克网盘）
+  "content": string,          // 商品描述：180-350个汉字的自然卖家文案，采用4段式结构：1) 一句话点明适用人群与痛点；2) 数字化清单卖点（分点列出核心模块/册数/页数等）；3) 发货说明（拍下后24小时系统自动发送资源获取方式，严禁出现“百度网盘/夸克网盘/网盘链接/微信”等敏感词，必须用“度盘/du盘/资源获取方式/自动发”等黑话合规替代）；4) 售后与防扯皮免责（标注非实物不发快递，虚拟资料具有可复制性一经发出不支持退换，链接失效免费补发）
+  "deliveryMessage": string,  // 发货附言：发在闲鱼订单消息里的附言，简洁友好、可直接粘贴发送，不超过750字；若提供了网盘链接与提取码必须原样完整写入，并提醒及时转存与失效免费补发
   "suggestedPriceYuan": number // 建议售价（元），正数
 }`;
 
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     }
 
     const title = String(obj.title || "").trim().slice(0, 30);
-    const content = String(obj.content || "").trim().slice(0, 500);
+    const content = String(obj.content || "").trim().slice(0, 800);
     const deliveryMessage = String(obj.deliveryMessage || "").trim().slice(0, 800);
     if (!title || !content || !deliveryMessage) {
       throw new Error("AI 返回的文案字段不完整，请重试");
