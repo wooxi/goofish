@@ -2,6 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { fail, ok } from "@/lib/api-helper";
 
+/**
+ * CSV 单元格安全转义：
+ * 1. 前缀 `= + - @ \t \r` 会触发 Excel/WPS 公式注入，统一加单引号；
+ * 2. 整体用双引号包裹，内部双引号转义为 ""。
+ */
+function csvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const guarded = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${guarded.replace(/"/g, '""')}"`;
+}
+
+function csvRow(cells: unknown[]): string {
+  return cells.map(csvCell).join(",");
+}
+
 export async function GET(req: NextRequest) {
   try {
     const format = req.nextUrl.searchParams.get("format");
@@ -17,15 +32,25 @@ export async function GET(req: NextRequest) {
     }
 
     if (format === "csv") {
-      const header = "订单号,商品标题,买家,数量,实付(元),成本(元),已退款(元),净毛利(元),状态\n";
+      const headers = [
+        "订单号",
+        "商品标题",
+        "买家",
+        "数量",
+        "实付(元)",
+        "成本(元)",
+        "已退款(元)",
+        "净毛利(元)",
+        "状态",
+      ];
+      const header = csvRow(headers) + "\n";
       const rows = orders
         .map((o) => {
           const refFen = refundByOrder.get(o.orderNo) ?? 0;
           const netProfit = o.payAmountFen - o.costFen - refFen;
-          const title = `"${(o.productTitle || "").replace(/"/g, '""')}"`;
-          return [
+          return csvRow([
             o.orderNo,
-            title,
+            o.productTitle || "",
             o.buyerNick,
             o.buyNum,
             (o.payAmountFen / 100).toFixed(2),
@@ -33,7 +58,7 @@ export async function GET(req: NextRequest) {
             (refFen / 100).toFixed(2),
             (netProfit / 100).toFixed(2),
             o.orderStatus,
-          ].join(",");
+          ]);
         })
         .join("\n");
 

@@ -4,6 +4,45 @@ import { fail, ok, writeSyncLog } from "@/lib/api-helper";
 import { goofishApi } from "@/lib/goofish/client";
 import type { GoofishProductItem } from "@/lib/goofish/types";
 
+/** 上架回调地址只允许指向本站已配置的回调端点，忽略任何外部第三方 URL */
+const ALLOWED_NOTIFY_PATH = "/api/webhooks/goofish/product";
+
+function resolveNotifyUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const value = raw.trim();
+  const configuredBase = (process.env.GOOFISH_NOTIFY_BASE_URL || "").trim().replace(/\/$/, "");
+
+  // 只接受相对本站回调路径
+  if (value === ALLOWED_NOTIFY_PATH) {
+    return configuredBase ? `${configuredBase}${ALLOWED_NOTIFY_PATH}` : undefined;
+  }
+  // 只接受与本站同源（配置了基地址时）的完整地址
+  if (configuredBase && value === `${configuredBase}${ALLOWED_NOTIFY_PATH}`) {
+    return value;
+  }
+  return undefined;
+}
+
+/** 仅当入参携带了该字段时才写入，否则保持库中原值 */
+function hasOwn(obj: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined;
+}
+
+function toNullableString(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s ? s : null;
+}
+
+function toCostFen(v: unknown): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return null;
+  // Int32 上限保护
+  return Math.min(Math.trunc(n), 2_000_000_000);
+}
+
 async function upsertProduct(p: GoofishProductItem) {
   const rawSpecify = p.specify_publish_time as unknown;
   const specifyPublishTime =
@@ -102,10 +141,17 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      if (!body.sale_status && !body.product_status && seen.size >= totalCount) {
+      // 破坏性清理保护：仅当上游确实返回了完整列表（非空且条数不少于总数）时才删除本地多余商品。
+      // 上游返回空列表 / 部分页失败时绝不能把本地商品全删光。
+      if (
+        !body.sale_status &&
+        !body.product_status &&
+        seen.size > 0 &&
+        seen.size >= totalCount
+      ) {
         const activeIds = Array.from(seen);
         await prisma.product.deleteMany({
-          where: activeIds.length > 0 ? { productId: { notIn: activeIds } } : {},
+          where: { productId: { notIn: activeIds } },
         });
       }
 
@@ -116,9 +162,10 @@ export async function POST(req: NextRequest) {
     if (action === "publish") {
       const productId = Number(body.product_id);
       const userName = Array.isArray(body.user_name) ? body.user_name.map(String) : [];
+      const notifyUrl = resolveNotifyUrl(body.notify_url);
       await goofishApi.publishProduct(productId, userName, {
         ...(body.specify_publish_time ? { specify_publish_time: String(body.specify_publish_time) } : {}),
-        ...(body.notify_url ? { notify_url: String(body.notify_url) } : {}),
+        ...(notifyUrl ? { notify_url: notifyUrl } : {}),
       });
       await prisma.product.updateMany({
         where: { productId: String(productId) },
@@ -154,19 +201,41 @@ export async function POST(req: NextRequest) {
       return ok({ updated: true });
     }
 
-    if (action === "linkKami") {
+    if (action === "linkKami" || action === "setDelivery") {
       const productId = String(body.product_id);
-      const updated = await prisma.product.update({
-        where: { productId },
-        data: {
-          linkedKindId: body.linked_kind_id ? String(body.linked_kind_id) : null,
-          linkedGroupId: body.linked_group_id ? String(body.linked_group_id) : null,
-          localCostFen:
-            body.local_cost_fen !== undefined && body.local_cost_fen !== null
-              ? Number(body.local_cost_fen)
-              : null,
-        },
-      });
+      const existing = await prisma.product.findUnique({ where: { productId } });
+      if (!existing) {
+        return fail("商品不存在，请先同步商品", 404);
+      }
+
+      const data: {
+        linkedKindId?: string | null;
+        linkedGroupId?: string | null;
+        localCostFen?: number | null;
+        deliveryMode?: string;
+        deliveryMessage?: string;
+      } = {};
+
+      if (hasOwn(body, "linked_kind_id")) data.linkedKindId = toNullableString(body.linked_kind_id);
+      if (hasOwn(body, "linked_group_id"))
+        data.linkedGroupId = toNullableString(body.linked_group_id);
+
+      const cost = toCostFen(body.local_cost_fen);
+      if (cost !== undefined) data.localCostFen = cost;
+
+      if (hasOwn(body, "delivery_mode")) {
+        const mode = String(body.delivery_mode ?? "").trim();
+        if (!["group", "kind", "message", "nocard"].includes(mode)) {
+          return fail("无效的发货方式", 400);
+        }
+        data.deliveryMode = mode;
+      }
+
+      if (hasOwn(body, "delivery_message")) {
+        data.deliveryMessage = String(body.delivery_message ?? "").trim().slice(0, 800);
+      }
+
+      const updated = await prisma.product.update({ where: { productId }, data });
       return ok(updated);
     }
 
@@ -200,6 +269,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "create") {
+      const notifyUrlCreate = resolveNotifyUrl(body.notify_url);
       const resp = await goofishApi.createProduct({
         item_biz_type: Number(body.item_biz_type || 2),
         sp_biz_type: Number(body.sp_biz_type || 1),
@@ -220,7 +290,7 @@ export async function POST(req: NextRequest) {
         ...(body.specify_publish_time
           ? { specify_publish_time: String(body.specify_publish_time) }
           : {}),
-        ...(body.notify_url ? { notify_url: String(body.notify_url) } : {}),
+        ...(notifyUrlCreate ? { notify_url: notifyUrlCreate } : {}),
       });
       await writeSyncLog("CREATE_PRODUCT", String(resp.product_id), "SUCCESS", `创建商品 ${resp.product_id}`);
       return ok(resp);
@@ -228,6 +298,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "edit") {
       const productId = Number(body.product_id);
+      const notifyUrlCreate = resolveNotifyUrl(body.notify_url);
       const resp = await goofishApi.editProduct({
         product_id: productId,
         ...(body.item_biz_type !== undefined ? { item_biz_type: Number(body.item_biz_type) } : {}),
@@ -247,7 +318,7 @@ export async function POST(req: NextRequest) {
         ...(body.specify_publish_time !== undefined
           ? { specify_publish_time: String(body.specify_publish_time) }
           : {}),
-        ...(body.notify_url ? { notify_url: String(body.notify_url) } : {}),
+        ...(notifyUrlCreate ? { notify_url: notifyUrlCreate } : {}),
       });
       await writeSyncLog("EDIT_PRODUCT", String(productId), "SUCCESS", `编辑商品 ${productId}`);
       return ok(resp);

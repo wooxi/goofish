@@ -73,20 +73,61 @@ export function generateGoofishSign(
   return md5(raw);
 }
 
+/** 推送回调时间戳允许的偏差（秒），超出视为重放攻击 */
+const WEBHOOK_TS_TOLERANCE_SEC = 300;
+
+/** 定长常量时间比较（先比较长度，避免 timingSafeEqual 抛错） */
+function safeEqualHex(a: string, b: string): boolean {
+  const bufA = Buffer.from(a.toLowerCase(), "utf8");
+  const bufB = Buffer.from(b.toLowerCase(), "utf8");
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 /**
- * 推送回调验签（无 seller_id，按自研规则：md5(appKey,bodyMd5,timestamp,appSecret)）
+ * 推送回调验签（失败即拒绝，fail-closed）。
+ *
+ * - 缺少 timestamp 或 sign：直接返回 false（不再放行无签名请求）。
+ * - timestamp 与当前时间偏差 > 300s：视为重放，返回 false。
+ * - 兼容两种签名模式：
+ *   - 自研模式：md5(`${appKey},${bodyMd5},${timestamp},${appSecret}`)
+ *   - 商务对接模式：md5(`${appKey},${bodyMd5},${timestamp},${sellerId},${appSecret}`)
+ *     （仅当配置了 sellerId 时尝试）
+ * - 使用 crypto.timingSafeEqual 做常量时间比较。
  */
 export async function verifyGoofishWebhookSign(
   bodyString: string,
   timestamp: string | null,
   sign: string | null
 ): Promise<boolean> {
-  if (!timestamp || !sign) return true; // 若平台未传或仅本地测试
+  if (!timestamp || !sign) return false;
+
+  const tsNum = Number.parseInt(timestamp.trim(), 10);
+  if (!Number.isFinite(tsNum)) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - tsNum) > WEBHOOK_TS_TOLERANCE_SEC) {
+    return false;
+  }
+
   const creds = await getGoofishCredentials().catch(() => null);
   if (!creds) return false;
+
   const bodyMd5 = md5(bodyString);
-  const expected = md5(`${creds.appKey},${bodyMd5},${timestamp},${creds.appSecret}`);
-  return expected.toLowerCase() === sign.toLowerCase();
+  const ts = timestamp.trim();
+  const candidates = [`${creds.appKey},${bodyMd5},${ts},${creds.appSecret}`];
+
+  const sellerId = creds.sellerId?.trim();
+  if (sellerId) {
+    candidates.push(`${creds.appKey},${bodyMd5},${ts},${sellerId},${creds.appSecret}`);
+  }
+
+  // 不提前 break：所有候选签名统一比较，避免时序差异泄露匹配模式
+  let matched = false;
+  for (const raw of candidates) {
+    if (safeEqualHex(md5(raw), sign.trim())) {
+      matched = true;
+    }
+  }
+  return matched;
 }
 
 export async function getGoofishCredentials(): Promise<GoofishCredentials> {
@@ -107,6 +148,9 @@ export async function getGoofishCredentials(): Promise<GoofishCredentials> {
 
   return { appKey, appSecret, sellerId: sellerId || undefined, baseUrl };
 }
+
+/** 单个 OpenAPI 调用超时（毫秒），避免上游挂死阻塞整个队列 */
+const API_TIMEOUT_MS = 15_000;
 
 export async function callGoofishApi<TReq extends object, TResp>(
   path: string,
@@ -130,21 +174,43 @@ export async function callGoofishApi<TReq extends object, TResp>(
 
   const url = `${baseUrl}${path}?${params.toString()}`;
   await throttleQps();
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: bodyString,
-    cache: "no-store",
-  });
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`闲管家 HTTP 异常 (${res.status}): ${text}`);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+      },
+      body: bodyString,
+      cache: "no-store",
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    if (name === "TimeoutError" || name === "AbortError") {
+      throw new Error(`闲管家接口超时（${API_TIMEOUT_MS / 1000}s）：${path}`);
+    }
+    throw new Error(
+      `闲管家接口请求失败：${path} - ${err instanceof Error ? err.message : String(err)}`
+    );
   }
 
-  const json = (await res.json()) as GoofishResponse<TResp>;
+  // 先取 text 再解析：Nginx 502/504 常返回 HTML，直接 res.json() 只会抛出无意义的 SyntaxError
+  const text = await res.text();
+  const preview = text.replace(/\s+/g, " ").trim().slice(0, 300);
+
+  if (!res.ok) {
+    throw new Error(`闲管家 HTTP 异常 (${res.status}) ${path}: ${preview || "<空响应>"}`);
+  }
+
+  let json: GoofishResponse<TResp>;
+  try {
+    json = JSON.parse(text) as GoofishResponse<TResp>;
+  } catch {
+    throw new Error(`闲管家返回非 JSON 响应 ${path}: ${preview || "<空响应>"}`);
+  }
+
   if (json.code !== 0) {
     throw new Error(`闲管家接口报错 [${json.code}]: ${json.msg}`);
   }

@@ -44,7 +44,17 @@ import {
   Link2,
   Plus,
   Trash2,
+  Zap,
+  Sparkles,
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  ExtBindStatus,
+  useBindQueueState,
+  BIND_STATUS_META,
+  getDeliveryModeLabel,
+  BindTaskTarget,
+} from "@/components/ext-bind-status";
 import {
   fenToYuan,
   getProductDisplayStatus,
@@ -73,10 +83,13 @@ interface ProductRow {
   errorMsg: string;
   specifyPublishTime: string;
   linkedKindId: string | null;
+  linkedGroupId: string | null;
   localCostFen: number | null;
   publishShopJson: string;
   skuItemsJson: string;
   channelPvJson: string;
+  deliveryMode?: "nocard" | "group" | "kind" | "manual";
+  deliveryMessage?: string;
 }
 
 interface ShopOption {
@@ -104,8 +117,17 @@ interface SkuDraft {
   outer_id: string;
 }
 
+type DeliveryMode = "nocard" | "group" | "kind";
+
+const DELIVERY_MODE_LABELS: Record<DeliveryMode, string> = {
+  nocard: "无卡消息发货（直接发网盘链接）",
+  group: "发卡组合",
+  kind: "单卡种",
+};
+
 export default function ProductsPage() {
   const [list, setList] = React.useState<ProductRow[]>([]);
+  const [error, setError] = React.useState<string | null>(null);
   const [shops, setShops] = React.useState<ShopOption[]>([]);
   const [categories, setCategories] = React.useState<CategoryOption[]>([]);
   const [pvList, setPvList] = React.useState<PvOption[]>([]);
@@ -120,6 +142,22 @@ export default function ProductsPage() {
   const [costOpen, setCostOpen] = React.useState(false);
   const [linkedKindId, setLinkedKindId] = React.useState("");
   const [localCostYuan, setLocalCostYuan] = React.useState("0");
+
+  // Auto-bind queue dialog & state
+  const { tasks: bindTasks, refresh: refreshBindQueue } = useBindQueueState();
+  const [kamiGroups, setKamiGroups] = React.useState<Array<{ groupId: string; groupName: string }>>([]);
+  const [kamiKinds, setKamiKinds] = React.useState<Array<{ kindId: string; kindName: string }>>([]);
+  const [bindOpen, setBindOpen] = React.useState(false);
+  const [bindProd, setBindProd] = React.useState<ProductRow | null>(null);
+  const [bindMode, setBindMode] = React.useState<DeliveryMode>("nocard");
+  const [bindTargetName, setBindTargetName] = React.useState("");
+  const [bindTargetId, setBindTargetId] = React.useState("");
+  const [bindTemplate, setBindTemplate] = React.useState("卡密单发");
+  const [bindDeliveryMessage, setBindDeliveryMessage] = React.useState("");
+  const [defaultDeliveryTemplate, setDefaultDeliveryTemplate] = React.useState("");
+  const [bindSingleSend, setBindSingleSend] = React.useState(false);
+  const [bindAutoPublish, setBindAutoPublish] = React.useState(true);
+  const [bindSubmitting, setBindSubmitting] = React.useState(false);
 
   const [deleteTarget, setDeleteTarget] = React.useState<ProductRow | null>(null);
 
@@ -156,18 +194,69 @@ export default function ProductsPage() {
   });
   const [fSkus, setFSkus] = React.useState<SkuDraft[]>([]);
 
+  // AI 一键出稿上架
+  const [aiOpen, setAiOpen] = React.useState(false);
+  const [aiSubmitting, setAiSubmitting] = React.useState(false);
+  const [aiGenerating, setAiGenerating] = React.useState(false);
+  const [aiUserName, setAiUserName] = React.useState("");
+  const [aiCatId, setAiCatId] = React.useState("");
+  const [aiRegion, setAiRegion] = React.useState({
+    province: 110000,
+    city: 110100,
+    district: 110101,
+  });
+  const [aiImages, setAiImages] = React.useState<string[]>([]);
+  const [aiTopic, setAiTopic] = React.useState("");
+  const [aiNetdiskUrl, setAiNetdiskUrl] = React.useState("");
+  const [aiNetdiskCode, setAiNetdiskCode] = React.useState("");
+  const [aiPriceYuan, setAiPriceYuan] = React.useState("9.90");
+  const [aiStock, setAiStock] = React.useState("99");
+  const [aiTitle, setAiTitle] = React.useState("");
+  const [aiContent, setAiContent] = React.useState("");
+  const [aiDeliveryMessage, setAiDeliveryMessage] = React.useState("");
+
   const load = React.useCallback(async () => {
-    const [pRes, sRes] = await Promise.all([fetch("/api/products"), fetch("/api/shops")]);
-    const pJson = await pRes.json();
-    const sJson = await sRes.json();
-    if (pJson.ok) setList(pJson.data.list);
-    if (sJson.ok) {
-      setShops(sJson.data.list);
-      if (sJson.data.list.length > 0 && !fUserName) {
-        setFUserName(sJson.data.list[0].userName);
+    setError(null);
+    try {
+      const [pRes, sRes, kRes] = await Promise.all([
+        fetch("/api/products"),
+        fetch("/api/shops"),
+        fetch("/api/kami"),
+      ]);
+      const pJson = await pRes.json();
+      const sJson = await sRes.json();
+      const kJson = await kRes.json();
+      if (pJson.ok) setList(pJson.data.list || []);
+      else setError(pJson.error || "商品列表加载失败");
+      if (sJson.ok) {
+        const shopList = sJson.data.list || [];
+        setShops(shopList);
+        if (shopList.length > 0) {
+          if (!fUserName) setFUserName(shopList[0].userName);
+          if (!aiUserName) setAiUserName(shopList[0].userName);
+        }
       }
+      if (kJson.ok) {
+        setKamiGroups(kJson.data.groups || []);
+        setKamiKinds(kJson.data.kinds || []);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "商品数据加载失败，请稍后重试");
     }
-  }, [fUserName]);
+  }, [fUserName, aiUserName]);
+
+  React.useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.ok) setDefaultDeliveryTemplate(json.data.defaultDeliveryTemplate || "");
+      })
+      .catch(() => {});
+  }, []);
+
+  const bindTaskMap = React.useMemo(() => {
+    return new Map(bindTasks.map((t) => [t.productId, t]));
+  }, [bindTasks]);
 
   React.useEffect(() => {
     load();
@@ -531,6 +620,221 @@ export default function ProductsPage() {
     }
   }
 
+  function openAutoBindDialog(prod: ProductRow) {
+    setBindProd(prod);
+    const existingTask = bindTaskMap.get(prod.productId);
+    const st = getProductDisplayStatus(prod.productStatus, prod.publishStatus, prod.errorMsg);
+    if (existingTask) {
+      const mode: DeliveryMode =
+        existingTask.mode === "kind" || existingTask.mode === "group"
+          ? existingTask.mode
+          : "nocard";
+      setBindMode(mode);
+      setBindTargetId(existingTask.targetId || "");
+      setBindTargetName(existingTask.targetName || "");
+      setBindDeliveryMessage(existingTask.deliveryMessage || "");
+      setBindTemplate(existingTask.templateName || "卡密单发");
+      setBindSingleSend(Boolean(existingTask.singleSend));
+      setBindAutoPublish(Boolean(existingTask.autoPublish));
+    } else if (prod.deliveryMode === "nocard") {
+      setBindMode("nocard");
+      setBindTargetId("");
+      setBindTargetName("");
+      setBindDeliveryMessage(prod.deliveryMessage || defaultDeliveryTemplate);
+      setBindTemplate("卡密单发");
+      setBindSingleSend(false);
+      setBindAutoPublish(st.bucket !== "ON_SALE");
+    } else if (prod.linkedGroupId) {
+      setBindMode("group");
+      setBindTargetId(prod.linkedGroupId);
+      const found = kamiGroups.find((g) => g.groupId === prod.linkedGroupId);
+      setBindTargetName(found?.groupName || "");
+      setBindDeliveryMessage("");
+      setBindTemplate("卡密单发");
+      setBindSingleSend(false);
+      setBindAutoPublish(st.bucket !== "ON_SALE");
+    } else if (prod.linkedKindId) {
+      const foundKind = kamiKinds.find((k) => k.kindId === prod.linkedKindId);
+      setBindMode("kind");
+      setBindTargetId(prod.linkedKindId);
+      setBindTargetName(foundKind?.kindName || "");
+      setBindDeliveryMessage("");
+      setBindTemplate("卡密单发");
+      setBindSingleSend(false);
+      setBindAutoPublish(st.bucket !== "ON_SALE");
+    } else {
+      setBindMode("group");
+      setBindTargetId("");
+      setBindTargetName("");
+      setBindDeliveryMessage(defaultDeliveryTemplate);
+      setBindTemplate("卡密单发");
+      setBindSingleSend(false);
+      setBindAutoPublish(st.bucket !== "ON_SALE");
+    }
+    setBindOpen(true);
+  }
+
+  async function handleEnqueueBind(e: React.FormEvent) {
+    e.preventDefault();
+    if (!bindProd) return;
+    if (bindMode === "nocard" && !bindDeliveryMessage.trim()) {
+      toast.error("请填写发货附言");
+      return;
+    }
+    if (bindMode !== "nocard" && !bindTargetName.trim()) {
+      toast.error("请选择或填写目标发卡组合 / 卡种名称");
+      return;
+    }
+    setBindSubmitting(true);
+    try {
+      const res = await fetch("/api/bind-queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "enqueue",
+          productId: bindProd.productId,
+          productTitle: bindProd.title,
+          mode: bindMode,
+          ...(bindMode === "nocard"
+            ? {
+                deliveryMessage: bindDeliveryMessage.trim(),
+                targetName: "无卡消息",
+              }
+            : {
+                targetId: bindTargetId,
+                targetName: bindTargetName.trim(),
+              }),
+          templateName: bindTemplate.trim() || "卡密单发",
+          singleSend: bindSingleSend,
+          autoPublish: bindAutoPublish,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success("已加入 Chrome 扩展自动绑定队列");
+      setBindOpen(false);
+      await refreshBindQueue(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加入队列失败");
+    } finally {
+      setBindSubmitting(false);
+    }
+  }
+
+  function openAiDialog() {
+    if (shops.length > 0 && !aiUserName) setAiUserName(shops[0].userName);
+    if (categories.length === 0) {
+      fetch("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "categories",
+          item_biz_type: Number(fItemBizType),
+          sp_biz_type: Number(fSpBizType),
+        }),
+      })
+        .then((r) => r.json())
+        .then((json) => {
+          if (!json.ok) return;
+          const cats = (json.data.list ?? []) as CategoryOption[];
+          setCategories(cats);
+          if (cats.length > 0 && !aiCatId) setAiCatId(cats[0].channel_cat_id);
+        })
+        .catch(() => {});
+    } else if (!aiCatId && categories.length > 0) {
+      setAiCatId(categories[0].channel_cat_id);
+    }
+    setAiOpen(true);
+  }
+
+  async function handleGenerateListing() {
+    if (!aiTopic.trim()) {
+      toast.error("请填写商品主题 / 卖点");
+      return;
+    }
+    setAiGenerating(true);
+    try {
+      const res = await fetch("/api/ai/generate-listing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: aiTopic.trim(),
+          ...(aiNetdiskUrl.trim() ? { netdiskUrl: aiNetdiskUrl.trim() } : {}),
+          ...(aiNetdiskCode.trim() ? { netdiskCode: aiNetdiskCode.trim() } : {}),
+          ...(aiPriceYuan.trim() ? { priceYuan: Number(aiPriceYuan) } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      const data = json.data as {
+        title: string;
+        content: string;
+        deliveryMessage: string;
+        suggestedPriceYuan: number;
+      };
+      setAiTitle(data.title || "");
+      setAiContent(data.content || "");
+      setAiDeliveryMessage(data.deliveryMessage || "");
+      if (data.suggestedPriceYuan) setAiPriceYuan(String(data.suggestedPriceYuan));
+      toast.success("已生成，内容可直接编辑");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI 生成失败");
+    } finally {
+      setAiGenerating(false);
+    }
+  }
+
+  async function handleAutoPublish() {
+    if (!aiUserName || !aiCatId) {
+      toast.error("请选择店铺与商品类目");
+      return;
+    }
+    if (aiImages.length === 0) {
+      toast.error("请至少上传 1 张封面图片");
+      return;
+    }
+    if (!aiTitle.trim() || !aiContent.trim() || !aiDeliveryMessage.trim()) {
+      toast.error("请先生成或填写标题、详情与发货附言");
+      return;
+    }
+    setAiSubmitting(true);
+    try {
+      const res = await fetch("/api/products/auto-publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userName: aiUserName,
+          channelCatId: aiCatId,
+          itemBizType: Number(fItemBizType),
+          spBizType: Number(fSpBizType),
+          province: aiRegion.province,
+          city: aiRegion.city,
+          district: aiRegion.district,
+          title: aiTitle.trim(),
+          content: aiContent.trim(),
+          images: aiImages,
+          priceYuan: Number(aiPriceYuan) || 0,
+          stock: Number(aiStock) || 99,
+          deliveryMode: "nocard",
+          deliveryMessage: aiDeliveryMessage.trim(),
+          targetName: "无卡消息",
+          templateName: bindTemplate.trim() || "卡密单发",
+          autoPublish: true,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success("已建品并入队，等待扩展自动上架");
+      setAiOpen(false);
+      await load();
+      await refreshBindQueue(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "一键上架失败");
+    } finally {
+      setAiSubmitting(false);
+    }
+  }
+
   const columns: ColumnDef<ProductRow>[] = [
     { accessorKey: "productId", header: "管家 ID" },
     {
@@ -563,6 +867,32 @@ export default function ProductsPage() {
       cell: ({ row }) => fenToYuan(row.original.priceFen),
     },
     {
+      id: "deliveryMode",
+      header: "发货方式",
+      cell: ({ row }) => {
+        const prod = row.original;
+        const mode = prod.deliveryMode;
+        const task = bindTaskMap.get(prod.productId);
+        const meta = mode
+          ? getDeliveryModeLabel(mode)
+          : { label: "未配置", variant: "outline" as const };
+        const preview =
+          mode === "nocard"
+            ? prod.deliveryMessage || task?.deliveryMessage || ""
+            : task?.targetName || prod.linkedKindId || "";
+        return (
+          <div className="max-w-[180px] space-y-0.5">
+            <Badge variant={meta.variant}>{meta.label}</Badge>
+            {preview && (
+              <div className="truncate text-[11px] text-muted-foreground" title={preview}>
+                {preview.replace(/\s+/g, " ").slice(0, 48)}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
       accessorKey: "localCostFen",
       header: "本地成本",
       cell: ({ row }) =>
@@ -570,6 +900,31 @@ export default function ProductsPage() {
     },
     { accessorKey: "stock", header: "库存" },
     { accessorKey: "sold", header: "销量" },
+    {
+      id: "bindStatus",
+      header: "自动发货绑定",
+      cell: ({ row }) => {
+        const task = bindTaskMap.get(row.original.productId);
+        if (!task) return <span className="text-xs text-muted-foreground">-</span>;
+        const meta = BIND_STATUS_META[task.status] ?? { label: task.status, variant: "outline" as const };
+        const isErr = task.status === "ERROR" || task.status === "NEED_LOGIN";
+        const subText = isErr ? task.message || task.targetName : "";
+        return (
+          <div className="max-w-[200px] space-y-0.5">
+            <Badge variant={meta.variant}>{meta.label}</Badge>
+            <Badge variant={getDeliveryModeLabel(task.mode).variant} className="text-[10px]">
+              {getDeliveryModeLabel(task.mode).label}
+            </Badge>
+            <div
+              className={`truncate text-[11px] ${isErr ? "text-destructive" : "text-muted-foreground"}`}
+              title={isErr ? task.message || task.targetName : undefined}
+            >
+              {isErr ? subText : <BindTaskTarget task={task} />}
+            </div>
+          </div>
+        );
+      },
+    },
     {
       id: "actions",
       header: "操作",
@@ -581,6 +936,10 @@ export default function ProductsPage() {
         );
         return (
           <div className="flex flex-wrap items-center gap-1">
+            <Button size="sm" variant="default" onClick={() => openAutoBindDialog(row.original)}>
+              <Zap className="mr-1 h-3.5 w-3.5" />
+              绑定发货
+            </Button>
             <Button size="sm" variant="outline" onClick={() => openEditEditor(row.original)}>
               <Pencil className="mr-1 h-3.5 w-3.5" />
               编辑详情
@@ -653,6 +1012,10 @@ export default function ProductsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold tracking-tight">商品管理</h2>
         <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => openAiDialog()}>
+            <Sparkles className="mr-1.5 h-4 w-4" />
+            AI 一键出稿上架
+          </Button>
           <Button variant="outline" onClick={openCreateEditor}>
             <Plus className="mr-1.5 h-4 w-4" />
             创建商品
@@ -674,11 +1037,14 @@ export default function ProductsPage() {
         </TabsList>
       </Tabs>
 
+      <ExtBindStatus mode="compact" onQueueChanged={load} />
+
       <DataTable
         columns={columns}
         data={filteredList}
-        searchKey="title"
-        searchPlaceholder="搜索商品标题..."
+        searchKeys={["title", "productId", "outerId"]}
+        searchPlaceholder="搜索商品标题 / 管家 ID / 商家编码..."
+        error={error}
       />
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
@@ -1115,6 +1481,309 @@ export default function ProductsPage() {
             </div>
             <DialogFooter>
               <Button type="submit">保存</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={aiOpen} onOpenChange={setAiOpen}>
+        <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4" />
+              AI 一键出稿上架
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>店铺</Label>
+                <Select value={aiUserName} onValueChange={(v) => setAiUserName(v ?? "")}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="选择店铺" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {shops.map((s) => (
+                      <SelectItem key={s.authorizeId} value={s.userName}>
+                        {s.shopName || s.userName} ({s.userName})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>类目</Label>
+                <Select value={aiCatId} onValueChange={(v) => setAiCatId(v ?? "")}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="选择类目" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((c) => (
+                      <SelectItem key={c.channel_cat_id} value={c.channel_cat_id}>
+                        {c.channel_cat_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>发货地区</Label>
+              <RegionSelector
+                province={aiRegion.province}
+                city={aiRegion.city}
+                district={aiRegion.district}
+                onChange={setAiRegion}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>封面图片</Label>
+              <ImageUploader value={aiImages} onChange={setAiImages} multiple />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>商品主题 / 卖点</Label>
+                <Textarea
+                  rows={3}
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="例如：网盘会员年卡，稳定秒发，售后包换"
+                />
+              </div>
+              <div className="grid content-start gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>网盘链接</Label>
+                  <Input
+                    value={aiNetdiskUrl}
+                    onChange={(e) => setAiNetdiskUrl(e.target.value)}
+                    placeholder="https://..."
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>提取码</Label>
+                  <Input
+                    value={aiNetdiskCode}
+                    onChange={(e) => setAiNetdiskCode(e.target.value)}
+                    placeholder="abcd"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>售价（元）</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={aiPriceYuan}
+                    onChange={(e) => setAiPriceYuan(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>库存</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={aiStock}
+                    onChange={(e) => setAiStock(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleGenerateListing}
+              disabled={aiGenerating}
+            >
+              <Sparkles className="mr-1.5 h-4 w-4" />
+              {aiGenerating ? "生成中..." : "✨ AI 生成标题/详情/发货消息"}
+            </Button>
+
+            <div className="space-y-1.5">
+              <Label>标题</Label>
+              <Input
+                maxLength={60}
+                value={aiTitle}
+                onChange={(e) => setAiTitle(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>商品描述</Label>
+              <Textarea
+                rows={5}
+                value={aiContent}
+                onChange={(e) => setAiContent(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>发货附言</Label>
+              <Textarea
+                rows={5}
+                maxLength={800}
+                value={aiDeliveryMessage}
+                onChange={(e) => setAiDeliveryMessage(e.target.value)}
+              />
+              <div className="text-right text-[11px] text-muted-foreground">
+                {aiDeliveryMessage.length} / 800
+              </div>
+            </div>
+          </div>
+          <DialogFooter className="pt-2">
+            <Button type="button" variant="outline" onClick={() => setAiOpen(false)}>
+              取消
+            </Button>
+            <Button type="button" onClick={handleAutoPublish} disabled={aiSubmitting}>
+              {aiSubmitting ? "提交中..." : "一键建品并入队自动配置上架"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={bindOpen} onOpenChange={setBindOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>自动发货绑定队列</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEnqueueBind} className="space-y-4">
+            <div className="text-xs text-muted-foreground">
+              商品：{bindProd?.title}（<span className="font-mono">{bindProd?.productId}</span>）
+            </div>
+            <div className="space-y-1.5">
+              <Label>内容方式</Label>
+              <Select
+                value={bindMode}
+                onValueChange={(v) => {
+                  const next: DeliveryMode =
+                    v === "kind" || v === "group" ? v : "nocard";
+                  setBindMode(next);
+                  setBindTargetId("");
+                  setBindTargetName("");
+                  if (next === "nocard" && !bindDeliveryMessage) {
+                    setBindDeliveryMessage(defaultDeliveryTemplate);
+                  }
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue>{DELIVERY_MODE_LABELS[bindMode]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="nocard">无卡消息发货（直接发网盘链接）</SelectItem>
+                  <SelectItem value="group">发卡组合（推荐）</SelectItem>
+                  <SelectItem value="kind">单卡种</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {bindMode === "nocard" ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label>发货附言</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setBindDeliveryMessage(defaultDeliveryTemplate)}
+                  >
+                    套用默认模板
+                  </Button>
+                </div>
+                <Textarea
+                  rows={6}
+                  maxLength={800}
+                  value={bindDeliveryMessage}
+                  onChange={(e) => setBindDeliveryMessage(e.target.value)}
+                  placeholder="网盘链接 + 提取码 + 买家使用说明"
+                  required
+                />
+                <div className="text-right text-[11px] text-muted-foreground">
+                  {bindDeliveryMessage.length} / 800
+                </div>
+              </div>
+            ) : (
+              <>
+            <div className="space-y-1.5">
+              <Label>{bindMode === "group" ? "选择已同步发卡组合" : "选择已同步卡种"}</Label>
+              <Select
+                value={bindTargetId || "__manual__"}
+                onValueChange={(val) => {
+                  if (!val || val === "__manual__") {
+                    setBindTargetId("");
+                    return;
+                  }
+                  setBindTargetId(val);
+                  if (bindMode === "group") {
+                    const g = kamiGroups.find((x) => x.groupId === val);
+                    if (g) setBindTargetName(g.groupName);
+                  } else {
+                    const k = kamiKinds.find((x) => x.kindId === val);
+                    if (k) setBindTargetName(k.kindName);
+                  }
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="请选择（或下方手填精确名称）" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__manual__">-- 手动输入名称 --</SelectItem>
+                  {bindMode === "group"
+                    ? kamiGroups.map((g) => (
+                        <SelectItem key={g.groupId} value={g.groupId}>
+                          {g.groupName}
+                        </SelectItem>
+                      ))
+                    : kamiKinds.map((k) => (
+                        <SelectItem key={k.kindId} value={k.kindId}>
+                          {k.kindName}
+                        </SelectItem>
+                      ))}
+                </SelectContent>
+              </Select>
+              <Input
+                value={bindTargetName}
+                onChange={(e) => setBindTargetName(e.target.value)}
+                placeholder={bindMode === "group" ? "输入精确发卡组合名称" : "输入精确卡种名称"}
+                required
+              />
+            </div>
+              </>
+            )}
+            {bindMode !== "nocard" && (
+            <div className="space-y-1.5">
+              <Label>内容模板名称</Label>
+              <Input
+                value={bindTemplate}
+                onChange={(e) => setBindTemplate(e.target.value)}
+                placeholder="卡密单发"
+              />
+            </div>
+            )}
+            <div className="space-y-2 pt-1">
+              {bindMode !== "nocard" && (
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox
+                  checked={bindSingleSend}
+                  onCheckedChange={(c) => setBindSingleSend(Boolean(c))}
+                />
+                同时勾选「卡密单发」（独立消息再发一次卡密）
+              </label>
+              )}
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <Checkbox
+                  checked={bindAutoPublish}
+                  onCheckedChange={(c) => setBindAutoPublish(Boolean(c))}
+                />
+                网页绑定成功后自动调 OpenAPI 上架商品
+              </label>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setBindOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={bindSubmitting}>
+                {bindSubmitting ? "提交中..." : "加入自动绑定队列"}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

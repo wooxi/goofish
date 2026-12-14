@@ -16,17 +16,54 @@ export async function GET() {
   }
 }
 
+/** 分页上限：官方 page_size 最大 100，最多翻 20 页（2000 条） */
+const KAMI_PAGE_SIZE = 100;
+const KAMI_MAX_PAGES = 20;
+
+type KamiKindRow = Awaited<ReturnType<typeof goofishApi.listKamiKinds>>["list"][number];
+type KamiGroupRow = Awaited<ReturnType<typeof goofishApi.listKamiGroups>>["list"][number];
+
+/** 拉全量卡种（按 count 计算总页数，超过 100 条也能完整同步） */
+async function fetchAllKamiKinds(): Promise<{ list: KamiKindRow[]; count: number }> {
+  const all: KamiKindRow[] = [];
+  let count = 0;
+  for (let pageNo = 1; pageNo <= KAMI_MAX_PAGES; pageNo++) {
+    const resp = await goofishApi.listKamiKinds({ page_no: pageNo, page_size: KAMI_PAGE_SIZE });
+    const list = resp.list ?? [];
+    count = Math.max(count, resp.count ?? 0);
+    all.push(...list);
+    const totalPages = Math.min(KAMI_MAX_PAGES, Math.ceil((resp.count ?? 0) / KAMI_PAGE_SIZE));
+    if (list.length < KAMI_PAGE_SIZE || pageNo >= totalPages || pageNo >= KAMI_MAX_PAGES) break;
+  }
+  return { list: all, count };
+}
+
+/** 拉全量发卡组合 */
+async function fetchAllKamiGroups(): Promise<{ list: KamiGroupRow[]; count: number }> {
+  const all: KamiGroupRow[] = [];
+  let count = 0;
+  for (let pageNo = 1; pageNo <= KAMI_MAX_PAGES; pageNo++) {
+    const resp = await goofishApi.listKamiGroups({ page_no: pageNo, page_size: KAMI_PAGE_SIZE });
+    const list = resp.list ?? [];
+    count = Math.max(count, resp.count ?? 0);
+    all.push(...list);
+    const totalPages = Math.min(KAMI_MAX_PAGES, Math.ceil((resp.count ?? 0) / KAMI_PAGE_SIZE));
+    if (list.length < KAMI_PAGE_SIZE || pageNo >= totalPages || pageNo >= KAMI_MAX_PAGES) break;
+  }
+  return { list: all, count };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const action = String(body.action || "");
 
     if (action === "sync") {
-      const [catResp, kindResp, groupResp] = await Promise.all([
-        goofishApi.listKamiCategories(),
-        goofishApi.listKamiKinds({ page_no: 1, page_size: 100 }),
-        goofishApi.listKamiGroups({ page_no: 1, page_size: 50 }),
-      ]);
+      const catResp = await goofishApi.listKamiCategories();
+      const kindsResult = await fetchAllKamiKinds();
+      const groupsResult = await fetchAllKamiGroups();
+      const allKinds = kindsResult.list;
+      const allGroups = groupsResult.list;
 
       for (const c of catResp.list ?? []) {
         await prisma.kamiCategory.upsert({
@@ -48,7 +85,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      for (const k of kindResp.list ?? []) {
+      for (const k of allKinds) {
         await prisma.kamiKind.upsert({
           where: { kindId: String(k.kind_id) },
           update: {
@@ -102,7 +139,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      for (const g of groupResp.list ?? []) {
+      for (const g of allGroups) {
         await prisma.kamiGroup.upsert({
           where: { groupId: String(g.group_id) },
           update: {
@@ -126,22 +163,25 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      // 空列表保护：任一接口异常返回空数组时，绝不能把本地数据全删光
       const catIds = (catResp.list ?? []).map((c) => String(c.category_id));
-      await prisma.kamiCategory.deleteMany({
-        where: catIds.length > 0 ? { categoryId: { notIn: catIds } } : {},
-      });
-
-      if ((kindResp.count ?? 0) <= 100) {
-        const kindIds = (kindResp.list ?? []).map((k) => String(k.kind_id));
-        await prisma.kamiKind.deleteMany({
-          where: kindIds.length > 0 ? { kindId: { notIn: kindIds } } : {},
+      if (catIds.length > 0) {
+        await prisma.kamiCategory.deleteMany({
+          where: { categoryId: { notIn: catIds } },
         });
       }
 
-      if ((groupResp.count ?? 0) <= 50) {
-        const groupIds = (groupResp.list ?? []).map((g) => String(g.group_id));
+      const kindIds = Array.from(new Set(allKinds.map((k) => String(k.kind_id))));
+      if (kindIds.length > 0) {
+        await prisma.kamiKind.deleteMany({
+          where: { kindId: { notIn: kindIds } },
+        });
+      }
+
+      const groupIds = Array.from(new Set(allGroups.map((g) => String(g.group_id))));
+      if (groupIds.length > 0) {
         await prisma.kamiGroup.deleteMany({
-          where: groupIds.length > 0 ? { groupId: { notIn: groupIds } } : {},
+          where: { groupId: { notIn: groupIds } },
         });
       }
 
@@ -149,12 +189,13 @@ export async function POST(req: NextRequest) {
         "SYNC_KAMI",
         "Kami",
         "SUCCESS",
-        `同步分类 ${(catResp.list ?? []).length} 个、卡种 ${(kindResp.list ?? []).length} 个、发卡组合 ${(groupResp.list ?? []).length} 个`
+        `同步分类 ${(catResp.list ?? []).length} 个、卡种 ${kindIds.length} 个、发卡组合 ${groupIds.length} 个`
       );
       return ok({
-        categories: catResp.list?.length ?? 0,
-        kinds: kindResp.list?.length ?? 0,
-        groups: groupResp.list?.length ?? 0,
+        categories: catIds.length,
+        kinds: kindIds.length,
+        groups: groupIds.length,
+        count: { categories: catResp.count ?? catIds.length, kinds: kindsResult.count, groups: groupsResult.count },
       });
     }
 

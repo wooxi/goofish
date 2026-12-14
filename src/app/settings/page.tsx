@@ -8,6 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { CheckCircle2, Save, PlugZap } from "lucide-react";
+import { Sparkles, ShieldAlert } from "lucide-react";
+import { ExtBindStatus } from "@/components/ext-bind-status";
+import { Textarea } from "@/components/ui/textarea";
 
 export default function SettingsPage() {
   const [appKey, setAppKey] = React.useState("");
@@ -21,6 +24,13 @@ export default function SettingsPage() {
   const [saving, setSaving] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [origin, setOrigin] = React.useState("");
+  const [aiApiBase, setAiApiBase] = React.useState("");
+  const [aiApiKey, setAiApiKey] = React.useState("");
+  const [aiApiKeyMasked, setAiApiKeyMasked] = React.useState("");
+  const [aiModel, setAiModel] = React.useState("");
+  const [defaultDeliveryTemplate, setDefaultDeliveryTemplate] = React.useState("");
+  const [authEnabled, setAuthEnabled] = React.useState(true);
+  const [aiTesting, setAiTesting] = React.useState(false);
 
   React.useEffect(() => {
     setOrigin(window.location.origin);
@@ -34,6 +44,11 @@ export default function SettingsPage() {
           setBaseUrl(res.data.baseUrl || "https://open.goofish.pro");
           setImgbedUrl(res.data.imgbedUrl || "");
           setHasImgbedAuth(Boolean(res.data.hasImgbedAuth));
+          setAiApiBase(res.data.aiApiBase || "");
+          setAiApiKeyMasked(res.data.aiApiKeyMasked || "");
+          setAiModel(res.data.aiModel || "");
+          setDefaultDeliveryTemplate(res.data.defaultDeliveryTemplate || "");
+          setAuthEnabled(Boolean(res.data.authEnabled));
         }
       });
   }, []);
@@ -56,6 +71,10 @@ export default function SettingsPage() {
           baseUrl,
           imgbedUrl,
           imgbedAuthCode,
+          aiApiBase,
+          aiApiKey,
+          aiModel,
+          defaultDeliveryTemplate,
         }),
       });
       const json = await res.json();
@@ -68,6 +87,10 @@ export default function SettingsPage() {
       if (imgbedAuthCode) {
         setHasImgbedAuth(true);
         setImgbedAuthCode("");
+      }
+      if (aiApiKey) {
+        setAiApiKeyMasked(`${aiApiKey.slice(0, 4)}****${aiApiKey.slice(-4)}`);
+        setAiApiKey("");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "保存失败");
@@ -91,6 +114,29 @@ export default function SettingsPage() {
       toast.error(err instanceof Error ? err.message : "连通失败");
     } finally {
       setTesting(false);
+    }
+  }
+
+  async function handleTestAi() {
+    setAiTesting(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: "ai",
+          ...(aiApiBase ? { aiApiBase } : {}),
+          ...(aiApiKey ? { aiApiKey } : {}),
+          ...(aiModel ? { aiModel } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success("AI 接口连通正常");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI 连通失败");
+    } finally {
+      setAiTesting(false);
     }
   }
 
@@ -183,7 +229,87 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="h-4 w-4" />
+                AI 出稿模型配置
+              </CardTitle>
+              {aiApiKeyMasked && (
+                <Badge variant="secondary" className="gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  已配置
+                </Badge>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="aiApiBase">OpenAI 兼容接口域名</Label>
+              <Input
+                id="aiApiBase"
+                value={aiApiBase}
+                onChange={(e) => setAiApiBase(e.target.value)}
+                placeholder="https://api.openai.com/v1"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="aiApiKey">
+                API Key {aiApiKeyMasked && `(${aiApiKeyMasked})`}
+              </Label>
+              <Input
+                id="aiApiKey"
+                type="password"
+                autoComplete="off"
+                placeholder={aiApiKeyMasked ? "留空保持原密钥" : ""}
+                value={aiApiKey}
+                onChange={(e) => setAiApiKey(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="aiModel">模型名称</Label>
+              <Input
+                id="aiModel"
+                value={aiModel}
+                onChange={(e) => setAiModel(e.target.value)}
+                placeholder="gpt-4o-mini"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="defaultDeliveryTemplate">默认无卡发货附言模板</Label>
+              <Textarea
+                id="defaultDeliveryTemplate"
+                rows={4}
+                maxLength={800}
+                value={defaultDeliveryTemplate}
+                onChange={(e) => setDefaultDeliveryTemplate(e.target.value)}
+                placeholder="网盘链接：\n提取码：\n下载后如有问题请留言..."
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button type="submit" disabled={saving}>
+                <Save className="mr-1.5 h-4 w-4" />
+                保存配置
+              </Button>
+              <Button type="button" variant="outline" onClick={handleTestAi} disabled={aiTesting}>
+                <PlugZap className="mr-1.5 h-4 w-4" />
+                {aiTesting ? "测试中..." : "测试 AI 连通"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </form>
+
+      {!authEnabled && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>在 .env 中设置 ERP_ADMIN_PASSWORD 可启用登录保护，当前管理页面未开启鉴权。</span>
+        </div>
+      )}
+
+      <ExtBindStatus mode="full" />
 
       <Card>
         <CardHeader>

@@ -114,7 +114,7 @@ export default function KamiPage() {
     const [kRes, pRes, cRes] = await Promise.all([
       fetch("/api/kami"),
       fetch("/api/purchases"),
-      fetch("/api/cards"),
+      fetch("/api/cards?reveal=1"),
     ]);
     const kJson = await kRes.json();
     const pJson = await pRes.json();

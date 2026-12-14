@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -11,11 +12,20 @@ const supplierSchema = z.object({
   remark: z.string().trim().optional().default(""),
 });
 
+/** SQLite/Prisma Int 字段上限（有符号 32 位），防止溢出写入失败或变成负数 */
+const INT32_MAX = 2_000_000_000;
+/** 单批次导入条数上限 */
+const MAX_CARDS_PER_BATCH = 10_000;
+
 const batchSchema = z.object({
   supplierId: z.number().int().positive().nullable().optional(),
   kindId: z.string().trim().min(1, "请选择卡种"),
   kindName: z.string().trim().optional().default(""),
-  unitCostFen: z.number().int().min(0),
+  unitCostFen: z
+    .number()
+    .int("单价必须为整数（分）")
+    .min(0, "单价不能为负")
+    .max(INT32_MAX, "单价超出允许范围"),
   remark: z.string().trim().optional().default(""),
   pushToGoofish: z.boolean().optional().default(true),
   isCover: z.boolean().optional().default(false),
@@ -28,7 +38,8 @@ const batchSchema = z.object({
         card_pwd: z.string().trim().optional().default(""),
       })
     )
-    .min(1, "至少需要导入 1 条卡密"),
+    .min(1, "至少需要导入 1 条卡密")
+    .max(MAX_CARDS_PER_BATCH, `单批次最多导入 ${MAX_CARDS_PER_BATCH} 条卡密`),
 });
 
 export async function GET() {
@@ -65,9 +76,14 @@ export async function POST(req: NextRequest) {
 
     if (action === "createBatch") {
       const parsed = batchSchema.parse(body);
-      const batchNo = `PO${Date.now()}`;
       const quantity = parsed.cards.length;
       const totalCostFen = parsed.unitCostFen * quantity;
+
+      if (!Number.isFinite(totalCostFen) || totalCostFen > INT32_MAX) {
+        return fail("批次总成本超出允许范围，请拆分批次或核对单价", 400);
+      }
+      // Date.now() 同毫秒可能重复，追加 2 字节随机数避免 batchNo 唯一约束冲突
+      const batchNo = `PO${Date.now()}-${crypto.randomBytes(2).toString("hex")}`;
 
       let pushedToGoofish = false;
       let goofishSyncMsg = "仅本地入库";
@@ -88,29 +104,36 @@ export async function POST(req: NextRequest) {
         goofishSyncMsg = `已推送 ${quantity} 条卡密至闲管家`;
       }
 
-      const batch = await prisma.purchaseBatch.create({
-        data: {
-          batchNo,
-          supplierId: parsed.supplierId ?? null,
-          kindId: parsed.kindId,
-          kindName: parsed.kindName,
-          quantity,
-          unitCostFen: parsed.unitCostFen,
-          totalCostFen,
-          pushedToGoofish,
-          goofishSyncMsg,
-          remark: parsed.remark,
-          cards: {
-            create: parsed.cards.map((c) => ({
-              kindId: parsed.kindId,
-              cardNo: c.card_no,
-              cardPwd: c.card_pwd || c.card_no,
-              unitCostFen: parsed.unitCostFen,
-              status: pushedToGoofish ? "PUSHED" : "IN_STOCK",
-            })),
+      // 批次与卡密明细必须原子写入：任一条失败则整体回滚，绝不出现"有批次无卡密"
+      const batch = await prisma.$transaction(async (tx) => {
+        const created = await tx.purchaseBatch.create({
+          data: {
+            batchNo,
+            supplierId: parsed.supplierId ?? null,
+            kindId: parsed.kindId,
+            kindName: parsed.kindName,
+            quantity,
+            unitCostFen: parsed.unitCostFen,
+            totalCostFen,
+            pushedToGoofish,
+            goofishSyncMsg,
+            remark: parsed.remark,
           },
-        },
-        include: { supplier: true },
+        });
+        await tx.localCardItem.createMany({
+          data: parsed.cards.map((c) => ({
+            batchId: created.id,
+            kindId: parsed.kindId,
+            cardNo: c.card_no,
+            cardPwd: c.card_pwd || c.card_no,
+            unitCostFen: parsed.unitCostFen,
+            status: pushedToGoofish ? "PUSHED" : "IN_STOCK",
+          })),
+        });
+        return tx.purchaseBatch.findUniqueOrThrow({
+          where: { id: created.id },
+          include: { supplier: true },
+        });
       });
 
       await writeSyncLog(

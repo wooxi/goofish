@@ -27,7 +27,9 @@ interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
   searchKey?: string;
+  searchKeys?: string[];
   searchPlaceholder?: string;
+  error?: string | null;
   toolbarExtra?: React.ReactNode;
 }
 
@@ -35,11 +37,25 @@ export function DataTable<TData, TValue>({
   columns,
   data,
   searchKey,
+  searchKeys,
   searchPlaceholder = "搜索...",
+  error,
   toolbarExtra,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
+  const [pagination, setPagination] = React.useState({ pageIndex: 0, pageSize: 15 });
+  const [search, setSearch] = React.useState("");
+
+  const keys = React.useMemo(
+    () => (searchKeys?.length ? searchKeys : searchKey ? [searchKey] : []),
+    [searchKeys, searchKey]
+  );
+
+  // 搜索关键字或数据源变化后回到首页，避免筛选后停留在空页。
+  React.useEffect(() => {
+    setPagination((prev) => (prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }));
+  }, [search, data.length]);
 
   const table = useReactTable({
     data,
@@ -50,26 +66,33 @@ export function DataTable<TData, TValue>({
     getSortedRowModel: getSortedRowModel(),
     onColumnFiltersChange: setColumnFilters,
     getFilteredRowModel: getFilteredRowModel(),
+    onPaginationChange: setPagination,
     state: {
       sorting,
       columnFilters,
+      pagination,
+      globalFilter: search,
     },
-    initialState: {
-      pagination: { pageSize: 15 },
+    onGlobalFilterChange: setSearch,
+    globalFilterFn: (row, _columnId, value: string) => {
+      const needle = value.trim().toLowerCase();
+      if (!needle) return true;
+      return keys.some((key) => {
+        const raw = (row.original as Record<string, unknown>)[key];
+        return raw !== null && raw !== undefined && String(raw).toLowerCase().includes(needle);
+      });
     },
   });
 
   return (
     <div className="space-y-3">
-      {(searchKey || toolbarExtra) && (
+      {(keys.length > 0 || toolbarExtra) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {searchKey ? (
+          {keys.length > 0 ? (
             <Input
               placeholder={searchPlaceholder}
-              value={(table.getColumn(searchKey)?.getFilterValue() as string) ?? ""}
-              onChange={(event) =>
-                table.getColumn(searchKey)?.setFilterValue(event.target.value)
-              }
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
               className="max-w-xs h-9"
             />
           ) : (
@@ -107,7 +130,7 @@ export function DataTable<TData, TValue>({
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
-                  暂无数据
+                  {error ? <span className="text-destructive">{error}</span> : "暂无数据"}
                 </TableCell>
               </TableRow>
             )}

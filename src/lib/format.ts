@@ -124,6 +124,7 @@ export const STUFF_STATUS_OPTIONS = [
   { value: "50", label: "5新及以下" },
 ];
 
+/** 官方「商品服务项」枚举（docs/goofish-api.md service_support，多个用英文逗号拼接） */
 export const SERVICE_SUPPORT_OPTIONS = [
   { value: "NONE", label: "无" },
   { value: "SDR", label: "七天无理由退货 (SDR)" },
@@ -132,21 +133,41 @@ export const SERVICE_SUPPORT_OPTIONS = [
   { value: "FD_10MS", label: "10分钟极速发货·虚拟类 (FD_10MS)" },
   { value: "FD_24HS", label: "24小时极速发货 (FD_24HS)" },
   { value: "FD_48HS", label: "48小时极速发货 (FD_48HS)" },
+  { value: "FD_GPA", label: "正品保障（包赔）(FD_GPA)" },
+  { value: "NFGC", label: "不符必赔 (NFGC)" },
+  { value: "RISK_30D", label: "30天收货 (RISK_30D)" },
+  { value: "RISK_90D", label: "90天收货 (RISK_90D)" },
 ];
 
+/** 服务项代码 -> 中文名（页面标签渲染用） */
+export const SERVICE_SUPPORT_LABELS: Record<string, string> = {
+  ...Object.fromEntries(SERVICE_SUPPORT_OPTIONS.map((o) => [o.value, o.label])),
+  NONE: "无",
+};
+
+/** 把 "SDR,NFR" 形式的服务项字符串拆成中文名数组 */
+export function parseServiceSupport(raw: string | null | undefined): string[] {
+  return String(raw ?? "")
+    .split(",")
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+    .map((code) => SERVICE_SUPPORT_LABELS[code] ?? code);
+}
+
+/**
+ * 官方订单状态（docs/goofish-api.md order_status）：
+ * 11 待付款 / 12 待发货 / 21 已发货 / 22 已完成 / 23 已退款 / 24 已关闭
+ */
 export const ORDER_STATUS_MAP: Record<
   number,
   { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
 > = {
   11: { label: "待付款", variant: "outline" },
-  12: { label: "待发货(旧)", variant: "secondary" },
-  21: { label: "待付款", variant: "outline" },
-  22: { label: "待发货", variant: "default" },
-  23: { label: "已发货", variant: "secondary" },
-  24: { label: "交易成功", variant: "default" },
-  31: { label: "已关闭", variant: "outline" },
-  32: { label: "已关闭", variant: "outline" },
-  33: { label: "已关闭", variant: "outline" },
+  12: { label: "待发货", variant: "default" },
+  21: { label: "已发货", variant: "secondary" },
+  22: { label: "已完成", variant: "default" },
+  23: { label: "已退款", variant: "destructive" },
+  24: { label: "已关闭", variant: "outline" },
 };
 
 export const REFUND_STATUS_MAP: Record<

@@ -19,7 +19,8 @@ export async function GET() {
     const totalProfitFen = totalRevenueFen - totalCostFen - totalRefundFen;
     const totalKamiStock = kinds.reduce((acc, k) => acc + k.stock, 0);
     const totalPurchaseFen = batches.reduce((acc, b) => acc + b.totalCostFen, 0);
-    const pendingShipCount = orders.filter((o) => o.orderStatus === 22).length;
+    // 12 = 待发货（官方枚举）；22 是「已完成」，不能用来统计待发货
+    const pendingShipCount = orders.filter((o) => o.orderStatus === 12).length;
     const lowStockKinds = kinds.filter((k) => k.stock <= Math.max(k.stockWarning, 5)).slice(0, 6);
     const nowSec = Math.floor(Date.now() / 1000);
     const expiringShops = shops.filter(

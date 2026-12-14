@@ -52,10 +52,13 @@ export async function POST() {
       });
     }
 
+    // 空列表保护：上游异常返回空数组时不能把本地店铺全部删掉
     const activeIds = list.map((s) => String(s.authorize_id));
-    await prisma.shop.deleteMany({
-      where: activeIds.length > 0 ? { authorizeId: { notIn: activeIds } } : {},
-    });
+    if (activeIds.length > 0) {
+      await prisma.shop.deleteMany({
+        where: { authorizeId: { notIn: activeIds } },
+      });
+    }
 
     await writeSyncLog("SYNC_SHOPS", "Shop", "SUCCESS", `同步闲鱼店铺 ${list.length} 个`);
     const shops = await prisma.shop.findMany({ orderBy: { id: "asc" } });

@@ -70,6 +70,7 @@ const SOLD_TYPE_MAP: Record<number, string> = {
 
 export default function OrdersPage() {
   const [list, setList] = React.useState<OrderRow[]>([]);
+  const [error, setError] = React.useState<string | null>(null);
   const [shops, setShops] = React.useState<ShopOption[]>([]);
   const [syncing, setSyncing] = React.useState(false);
   const [statusTab, setStatusTab] = React.useState("ALL");
@@ -88,11 +89,17 @@ export default function OrdersPage() {
   const [kamList, setKamList] = React.useState<OrderKamItem[]>([]);
 
   const load = React.useCallback(async () => {
-    const [oRes, sRes] = await Promise.all([fetch("/api/orders"), fetch("/api/shops")]);
-    const oJson = await oRes.json();
-    const sJson = await sRes.json();
-    if (oJson.ok) setList(oJson.data.list);
-    if (sJson.ok) setShops(sJson.data.list);
+    setError(null);
+    try {
+      const [oRes, sRes] = await Promise.all([fetch("/api/orders"), fetch("/api/shops")]);
+      const oJson = await oRes.json();
+      const sJson = await sRes.json();
+      if (oJson.ok) setList(oJson.data.list || []);
+      else setError(oJson.error || "订单加载失败");
+      if (sJson.ok) setShops(sJson.data.list || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "订单加载失败，请稍后重试");
+    }
   }, []);
 
   React.useEffect(() => {
@@ -107,14 +114,41 @@ export default function OrdersPage() {
         const matchSeller = shop ? o.sellerName === shop.userName || o.sellerName === shop.shopName : false;
         if (!matchAuth && !matchSeller) return false;
       }
-      if (statusTab === "UNPAID") return o.orderStatus === 11 || o.orderStatus === 21;
-      if (statusTab === "TO_SHIP") return o.orderStatus === 22;
-      if (statusTab === "SHIPPED") return o.orderStatus === 23;
-      if (statusTab === "DONE") return o.orderStatus === 24;
-      if (statusTab === "CLOSED") return o.orderStatus >= 31;
+      if (statusTab === "UNPAID") return o.orderStatus === 11;
+      if (statusTab === "TO_SHIP") return o.orderStatus === 12;
+      if (statusTab === "SHIPPED") return o.orderStatus === 21;
+      if (statusTab === "DONE") return o.orderStatus === 22;
+      if (statusTab === "REFUNDED") return o.orderStatus === 23;
+      if (statusTab === "CLOSED") return o.orderStatus === 24;
       return true;
     });
   }, [list, statusTab, selectedShop, shops]);
+
+  const shopFilteredList = React.useMemo(() => {
+    return list.filter((o) => {
+      if (selectedShop === "ALL") return true;
+      const shop = shops.find((s) => s.authorizeId === selectedShop);
+      const matchAuth = o.authorizeId === selectedShop;
+      const matchSeller = shop
+        ? o.sellerName === shop.userName || o.sellerName === shop.shopName
+        : false;
+      return matchAuth || matchSeller;
+    });
+  }, [list, selectedShop, shops]);
+
+  const tabCounts = React.useMemo(() => {
+    const count = (status: number) =>
+      shopFilteredList.filter((o) => o.orderStatus === status).length;
+    return {
+      all: shopFilteredList.length,
+      unpaid: count(11),
+      toShip: count(12),
+      shipped: count(21),
+      done: count(22),
+      refunded: count(23),
+      closed: count(24),
+    };
+  }, [shopFilteredList]);
 
   async function handleSync() {
     setSyncing(true);
@@ -263,7 +297,7 @@ export default function OrdersPage() {
             <Eye className="mr-1 h-3.5 w-3.5" />
             详情/卡密
           </Button>
-          {row.original.orderStatus === 22 && (
+          {row.original.orderStatus === 12 && (
             <Button
               size="sm"
               onClick={() => {
@@ -276,7 +310,7 @@ export default function OrdersPage() {
               发卡
             </Button>
           )}
-          {(row.original.orderStatus === 11 || row.original.orderStatus === 21) && (
+          {row.original.orderStatus === 11 && (
             <Button
               size="sm"
               variant="outline"
@@ -322,30 +356,22 @@ export default function OrdersPage() {
 
       <Tabs value={statusTab} onValueChange={setStatusTab}>
         <TabsList>
-          <TabsTrigger value="ALL">全部 ({list.length})</TabsTrigger>
-          <TabsTrigger value="UNPAID">
-            待付款 ({list.filter((o) => o.orderStatus === 11 || o.orderStatus === 21).length})
-          </TabsTrigger>
-          <TabsTrigger value="TO_SHIP">
-            待发货 ({list.filter((o) => o.orderStatus === 22).length})
-          </TabsTrigger>
-          <TabsTrigger value="SHIPPED">
-            已发货 ({list.filter((o) => o.orderStatus === 23).length})
-          </TabsTrigger>
-          <TabsTrigger value="DONE">
-            交易成功 ({list.filter((o) => o.orderStatus === 24).length})
-          </TabsTrigger>
-          <TabsTrigger value="CLOSED">
-            已关闭 ({list.filter((o) => o.orderStatus >= 31).length})
-          </TabsTrigger>
+          <TabsTrigger value="ALL">全部 ({tabCounts.all})</TabsTrigger>
+          <TabsTrigger value="UNPAID">待付款 ({tabCounts.unpaid})</TabsTrigger>
+          <TabsTrigger value="TO_SHIP">待发货 ({tabCounts.toShip})</TabsTrigger>
+          <TabsTrigger value="SHIPPED">已发货 ({tabCounts.shipped})</TabsTrigger>
+          <TabsTrigger value="DONE">已完成 ({tabCounts.done})</TabsTrigger>
+          <TabsTrigger value="REFUNDED">已退款 ({tabCounts.refunded})</TabsTrigger>
+          <TabsTrigger value="CLOSED">已关闭 ({tabCounts.closed})</TabsTrigger>
         </TabsList>
       </Tabs>
 
       <DataTable
         columns={columns}
         data={filteredList}
-        searchKey="orderNo"
-        searchPlaceholder="搜索订单号..."
+        searchKeys={["orderNo", "productTitle", "buyerNick"]}
+        searchPlaceholder="搜索订单号 / 商品 / 买家..."
+        error={error}
       />
 
       <Sheet open={detailOpen} onOpenChange={setDetailOpen}>

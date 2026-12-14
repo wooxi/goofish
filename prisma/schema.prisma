@@ -149,6 +149,8 @@ model Product {
   specifyPublishTime String   @default("")
   linkedKindId       String?
   linkedGroupId      String?
+  deliveryMode       String   @default("group")
+  deliveryMessage    String   @default("")
   localCostFen       Int?
   onlineTime       Int      @default(0)
   offlineTime      Int      @default(0)
@@ -221,4 +223,43 @@ model SyncLog {
   message    String   @default("")
   detailJson String   @default("{}")
   createdAt  DateTime @default(now())
+}
+
+model AutoBindTask {
+  id              Int       @id @default(autoincrement())
+  productId       String    @unique
+  productTitle    String    @default("")
+  mode            String    @default("group")
+  targetId        String    @default("")
+  targetName      String    @default("")
+  deliveryMessage String    @default("")
+  templateName    String    @default("卡密单发")
+  singleSend      Boolean   @default(false)
+  autoPublish     Boolean   @default(true)
+  status          String    @default("PENDING")
+  attempts        Int       @default(0)
+  message         String    @default("")
+  lockedAt        DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, updatedAt])
+}
+
+model DeliveryRecord {
+  id             Int       @id @default(autoincrement())
+  orderNo        String
+  productId      String    @default("")
+  mode           String    @default("nocard")
+  status         String    @default("PENDING")
+  sendWay        Int       @default(1)
+  contentSnap    String    @default("")
+  error          String    @default("")
+  idempotencyKey String    @unique
+  createdAt      DateTime  @default(now())
+  deliveredAt    DateTime?
+
+  @@index([orderNo])
+  @@index([status])
 }
