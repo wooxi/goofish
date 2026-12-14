@@ -55,8 +55,8 @@ const MANIFEST_JSON = JSON.stringify(
   {
     manifest_version: 3,
     name: "闲管家ERP自动发货绑定助手",
-    version: "1.1.0",
-    description: "连接本地闲管家ERP任务队列，在已登录的Chrome会话中自动完成无卡消息自动发货（粘贴发货附言）与卡种/发卡组合绑定。",
+    version: "1.1.1",
+    description: "连接本地闲管家ERP任务队列，在已登录的Chrome会话中自动完成无卡消息自动发货（取消内容模板并粘贴发货附言）与卡种/发卡组合绑定。",
     permissions: ["alarms", "storage", "tabs", "scripting"],
     host_permissions: ["https://www.goofish.pro/*", "http://*/*", "https://*/*"],
     action: {
@@ -75,7 +75,7 @@ const MANIFEST_JSON = JSON.stringify(
   2
 );
 
-const BACKGROUND_JS = `const EXT_VERSION = "1.1.0";
+const BACKGROUND_JS = `const EXT_VERSION = "1.1.1";
 const DEFAULT_POLL_SEC = 5;
 let isBusy = false;
 let busySince = 0;
@@ -390,6 +390,24 @@ async function runBindInPage(task, pageType) {
           if (!(textarea.value || "").trim()) {
             return { ok: false, status: "ERROR", loggedIn: true, accountName, message: "发货附言写入失败，请确认页面已切换为无卡模式" };
           }
+
+          // 无卡模式默认勾选了「内容模板」单选圆圈但未选模板，需点击取消勾选，否则确定按钮会被前端校验静默拦截
+          const tplRadio =
+            targetForm.querySelector(".contentTemplate label.el-radio") ||
+            targetForm.querySelector("label.el-radio.radio-content");
+          if (tplRadio && tplRadio.classList.contains("is-checked")) {
+            tplRadio.click();
+            await sleep(300);
+            if (tplRadio.classList.contains("is-checked")) {
+              return {
+                ok: false,
+                status: "ERROR",
+                loggedIn: true,
+                accountName,
+                message: "未能取消勾选「内容模板」，请检查页面表单状态",
+              };
+            }
+          }
         }
 
         if (task.mode !== "nocard") {
@@ -580,16 +598,30 @@ async function runBindInPage(task, pageType) {
           if (errMsg && (errMsg.textContent || "").trim()) {
             return { ok: false, msg: errMsg.textContent.trim() };
           }
+          const boxMsg = document.querySelector(".el-message-box__message");
+          if (boxMsg && (boxMsg.textContent || "").trim()) {
+            return { ok: false, msg: boxMsg.textContent.trim() };
+          }
+          const formErrs = Array.from(document.querySelectorAll(".el-form-item__error"))
+            .map((el) => (el.textContent || "").trim())
+            .filter(Boolean);
+          if (formErrs.length > 0) {
+            return { ok: false, msg: formErrs.join("；") };
+          }
           return null;
         }, 12000, 250);
 
         if (!outcome) {
+          const fieldErrs = Array.from(document.querySelectorAll(".el-form-item__error"))
+            .map((el) => (el.textContent || "").trim())
+            .filter(Boolean)
+            .join("；");
           return {
             ok: false,
             status: "ERROR",
             loggedIn: true,
             accountName,
-            message: \`点击确定后未检测到保存结果(\${pageType}, url=\${window.location.href})\`,
+            message: \`点击确定后未检测到保存结果(\${pageType}, url=\${window.location.href}\${fieldErrs ? ", 表单校验=" + fieldErrs : ""})\`,
           };
         }
         if (!outcome.ok) {

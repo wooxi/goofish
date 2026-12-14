@@ -12,6 +12,7 @@ export interface ExtHeartbeat {
   loggedIn: boolean | null;
   accountName: string;
   version: string;
+  clientIp?: string;
 }
 
 export type BindTaskMode = "nocard" | "group" | "kind";
@@ -80,6 +81,7 @@ export async function getExtHeartbeat(): Promise<ExtHeartbeat & { online: boolea
     loggedIn: null,
     accountName: "",
     version: "",
+    clientIp: "",
   };
   if (!row?.value) return { ...fallback, online: false };
   try {
@@ -91,6 +93,7 @@ export async function getExtHeartbeat(): Promise<ExtHeartbeat & { online: boolea
       loggedIn: typeof parsed.loggedIn === "boolean" ? parsed.loggedIn : null,
       accountName: String(parsed.accountName || ""),
       version: String(parsed.version || ""),
+      clientIp: String(parsed.clientIp || ""),
       online,
     };
   } catch {
@@ -105,6 +108,7 @@ export async function saveExtHeartbeat(input: Partial<ExtHeartbeat>): Promise<Ex
     loggedIn: typeof input.loggedIn === "boolean" ? input.loggedIn : prev.loggedIn,
     accountName: input.accountName !== undefined ? String(input.accountName) : prev.accountName,
     version: input.version !== undefined ? String(input.version) : prev.version,
+    clientIp: input.clientIp !== undefined ? String(input.clientIp) : prev.clientIp || "",
   };
   await prisma.appSetting.upsert({
     where: { key: HEARTBEAT_KEY },

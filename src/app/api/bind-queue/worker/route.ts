@@ -18,6 +18,25 @@ export async function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
+function isVersionAtLeast(ver: string, minVer: string): boolean {
+  const pa = ver.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = minVer.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const a = pa[i] || 0;
+    const b = pb[i] || 0;
+    if (a > b) return true;
+    if (a < b) return false;
+  }
+  return true;
+}
+
+function resolveClientIp(req: NextRequest): string {
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const xri = req.headers.get("x-real-ip")?.trim() || "";
+  return xff || xri || "";
+}
+
 async function resolvePublishUserNames(productId: string): Promise<string[]> {
   const prod = await prisma.product.findUnique({ where: { productId } });
   if (prod?.publishShopJson) {
@@ -42,11 +61,13 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const action = String(body.action || "");
+    const clientIp = resolveClientIp(req);
 
     await saveExtHeartbeat({
       ...(typeof body.loggedIn === "boolean" ? { loggedIn: body.loggedIn } : {}),
       ...(body.accountName !== undefined ? { accountName: String(body.accountName || "") } : {}),
       ...(body.version !== undefined ? { version: String(body.version || "") } : {}),
+      ...(clientIp ? { clientIp } : {}),
     });
 
     if (action === "heartbeat") {
@@ -62,6 +83,14 @@ export async function POST(req: NextRequest) {
       });
       if (!nextTask) {
         return workerJson({ ok: true, data: { task: null } });
+      }
+      const extVer = String(body.version || "").trim();
+      // 拦截旧版扩展（< 1.1.1）领走无卡发货任务，防止无法取消「内容模板」或走旧卡密表单失败
+      if (nextTask.mode === "nocard" && !isVersionAtLeast(extVer, "1.1.1")) {
+        return workerJson({
+          ok: true,
+          data: { task: null, rejectedReason: "upgrade_required", minVersion: "1.1.1" },
+        });
       }
 
       const claimed = await prisma.autoBindTask.updateMany({
