@@ -145,7 +145,7 @@ export function DataTable<TData, TValue>({
   const currentPage = table.getState().pagination.pageIndex + 1;
 
   return (
-    <div className="rounded-xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
+    <div className="w-full min-w-0 rounded-xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
       {(keys.length > 0 || toolbarExtra) && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-card px-4 py-3">
           {keys.length > 0 ? (

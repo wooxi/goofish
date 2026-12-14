@@ -203,7 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </SidebarFooter>
       </Sidebar>
 
-      <SidebarInset className="min-h-[100dvh]">
+      <SidebarInset className="min-h-[100dvh] min-w-0">
         <header className="sticky top-0 z-20 px-4 pt-2 md:px-7">
           <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-3 rounded-xl border border-border/80 bg-card/90 px-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] backdrop-blur">
             <div className="flex min-w-0 items-center gap-2">
@@ -252,9 +252,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 md:px-7 md:py-6">
+        <div className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 px-4 py-5 md:px-7 md:py-6">
           {children}
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );

@@ -946,27 +946,21 @@ export default function ProductsPage() {
 
   const columns: ColumnDef<ProductRow>[] = [
     {
-      accessorKey: "productId",
-      header: "管家 ID",
-      cell: ({ row }) => (
-        <span className="font-mono text-xs text-slate-500">{row.original.productId}</span>
-      ),
-    },
-    {
       accessorKey: "title",
-      header: "商品标题",
+      header: "商品信息",
       cell: ({ row }) => (
-        <div className="max-w-[260px] space-y-0.5">
+        <div className="max-w-[250px] space-y-0.5">
           <div className="truncate font-medium text-slate-900" title={row.original.title}>
             {row.original.title}
           </div>
           {row.original.errorMsg ? (
             <div className="truncate text-xs text-rose-600">{row.original.errorMsg}</div>
-          ) : row.original.outerId ? (
+          ) : (
             <div className="truncate font-mono text-[11px] text-slate-400">
-              编码 {row.original.outerId}
+              ID {row.original.productId}
+              {row.original.outerId ? ` · ${row.original.outerId}` : ""}
             </div>
-          ) : null}
+          )}
         </div>
       ),
     },
@@ -1017,7 +1011,7 @@ export default function ProductsPage() {
             ? prod.deliveryMessage || task?.deliveryMessage || ""
             : task?.targetName || prod.linkedKindId || "";
         return (
-          <div className="max-w-[180px] space-y-1">
+          <div className="max-w-[140px] space-y-1">
             <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
             {preview && (
               <div className="truncate text-[11px] text-muted-foreground" title={preview}>
@@ -1060,7 +1054,7 @@ export default function ProductsPage() {
         const isErr = task.status === "ERROR" || task.status === "NEED_LOGIN";
         const subText = isErr ? task.message || task.targetName : "";
         return (
-          <div className="max-w-[200px] space-y-1">
+          <div className="max-w-[155px] space-y-1">
             <div className="flex flex-wrap items-center gap-1">
               <StatusBadge tone={meta.tone} dot>
                 {meta.label}
@@ -1190,8 +1184,8 @@ export default function ProductsPage() {
         }
       />
 
-      <Tabs value={statusTab} onValueChange={setStatusTab}>
-        <TabsList>
+      <Tabs value={statusTab} onValueChange={setStatusTab} className="w-full min-w-0">
+        <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="ALL">全部 ({counts.all})</TabsTrigger>
           <TabsTrigger value="DRAFT">待发布/草稿 ({counts.draft})</TabsTrigger>
           <TabsTrigger value="ON_SALE">销售中 ({counts.onSale})</TabsTrigger>

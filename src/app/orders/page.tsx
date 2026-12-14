@@ -371,7 +371,13 @@ export default function OrdersPage() {
           <>
             <Select value={selectedShop} onValueChange={(v) => setSelectedShop(v ?? "ALL")}>
               <SelectTrigger className="w-44 h-8 bg-white">
-                <SelectValue placeholder="全部店铺" />
+                <SelectValue>
+                  {selectedShop === "ALL"
+                    ? "全部店铺"
+                    : shops.find((s) => s.authorizeId === selectedShop)?.shopName ||
+                      shops.find((s) => s.authorizeId === selectedShop)?.userName ||
+                      selectedShop}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">全部店铺</SelectItem>
