@@ -55,7 +55,7 @@ const MANIFEST_JSON = JSON.stringify(
   {
     manifest_version: 3,
     name: "闲管家ERP自动发货绑定助手",
-    version: "1.1.1",
+    version: "1.1.2",
     description: "连接本地闲管家ERP任务队列，在已登录的Chrome会话中自动完成无卡消息自动发货（取消内容模板并粘贴发货附言）与卡种/发卡组合绑定。",
     permissions: ["alarms", "storage", "tabs", "scripting"],
     host_permissions: ["https://www.goofish.pro/*", "http://*/*", "https://*/*"],
@@ -75,7 +75,7 @@ const MANIFEST_JSON = JSON.stringify(
   2
 );
 
-const BACKGROUND_JS = `const EXT_VERSION = "1.1.1";
+const BACKGROUND_JS = `const EXT_VERSION = "1.1.2";
 const DEFAULT_POLL_SEC = 5;
 let isBusy = false;
 let busySince = 0;
@@ -204,12 +204,15 @@ async function runBindInPage(task, pageType) {
   const targetUrl = \`https://www.goofish.pro/kam/send/consign-setting/edit?type=\${pageType}&pid=\${encodeURIComponent(task.productId)}&send_type=1\`;
   const activeTabId = await ensureWorkerTab(targetUrl);
   await new Promise((r) => setTimeout(r, 500));
-  await waitForTabComplete(activeTabId, String(task.productId), 25000);
 
-  const execRes = await chrome.scripting.executeScript({
-    target: { tabId: activeTabId },
-    args: [{ task, pageType }],
-    func: async ({ task, pageType }) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await waitForTabComplete(activeTabId, String(task.productId), 25000);
+
+    const execRes = await chrome.scripting
+      .executeScript({
+        target: { tabId: activeTabId },
+        args: [{ task, pageType }],
+        func: async ({ task, pageType }) => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const waitFor = async (fn, timeoutMs = 15000, stepMs = 300) => {
         const end = Date.now() + timeoutMs;
@@ -643,9 +646,36 @@ async function runBindInPage(task, pageType) {
         };
       }
     },
-  });
+      })
+      .catch(() => null);
 
-  return execRes?.[0]?.result || { ok: false, status: "ERROR", message: "脚本未返回执行结果" };
+    const scriptResult = execRes?.[0]?.result;
+    if (scriptResult) {
+      return scriptResult;
+    }
+
+    const tabNow = await chrome.tabs.get(activeTabId).catch(() => null);
+    const nowUrl = tabNow?.url || "";
+    if (nowUrl.includes("/login")) {
+      return {
+        ok: false,
+        status: "NEED_LOGIN",
+        loggedIn: false,
+        accountName: "",
+        message: "闲管家登录已失效（可能在其他端登录被顶掉），请在当前 Chrome 重新登录",
+      };
+    }
+    if (attempt === 0 && (nowUrl.includes(String(task.productId)) || tabNow?.status === "loading")) {
+      await new Promise((r) => setTimeout(r, 900));
+      continue;
+    }
+    return {
+      ok: false,
+      status: "ERROR",
+      message: \`脚本未返回执行结果 (status=\${tabNow?.status || "?"}, url=\${nowUrl || "?"})\`,
+    };
+  }
+  return { ok: false, status: "ERROR", message: "脚本未返回执行结果" };
 }
 
 async function checkLoginStatusNow(cfg) {
